@@ -1,0 +1,84 @@
+{
+  "VirtualHost (HTTP)": {
+    "prefix": "vhost-http",
+    "description": "Name-based virtual host on port 80",
+    "body": [
+      "<VirtualHost *:80>",
+      "\tServerName ${1:example.com}",
+      "\tServerAlias ${2:www.example.com}",
+      "\tDocumentRoot ${3:/var/www/example}",
+      "",
+      "\t<Directory ${3:/var/www/example}>",
+      "\t\tOptions -Indexes +FollowSymLinks",
+      "\t\tAllowOverride ${4:None}",
+      "\t\tRequire all granted",
+      "\t</Directory>",
+      "",
+      "\tErrorLog \\${APACHE_LOG_DIR}/${1:example.com}-error.log",
+      "\tCustomLog \\${APACHE_LOG_DIR}/${1:example.com}-access.log combined",
+      "</VirtualHost>"
+    ]
+  },
+  "VirtualHost (HTTPS, Mozilla intermediate)": {
+    "prefix": "vhost-https",
+    "description": "TLS virtual host following the Mozilla intermediate profile, with HSTS",
+    "body": [
+      "<VirtualHost *:443>",
+      "\tServerName ${1:example.com}",
+      "\tDocumentRoot ${2:/var/www/example}",
+      "",
+      "\tSSLEngine on",
+      "\tSSLCertificateFile ${3:/etc/letsencrypt/live/example.com/fullchain.pem}",
+      "\tSSLCertificateKeyFile ${4:/etc/letsencrypt/live/example.com/privkey.pem}",
+      "\tSSLProtocol -all +TLSv1.2 +TLSv1.3",
+      "\tSSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305",
+      "\tSSLHonorCipherOrder off",
+      "\tSSLSessionTickets off",
+      "",
+      "\tHeader always set Strict-Transport-Security \"max-age=63072000\"",
+      "</VirtualHost>"
+    ]
+  },
+  "Redirect HTTP to HTTPS": {
+    "prefix": "vhost-redirect-https",
+    "description": "Port 80 virtual host that redirects every request to HTTPS",
+    "body": [
+      "<VirtualHost *:80>",
+      "\tServerName ${1:example.com}",
+      "\tRedirect permanent / https://${1:example.com}/",
+      "</VirtualHost>"
+    ]
+  },
+  "Reverse proxy": {
+    "prefix": "reverse-proxy",
+    "description": "Proxy a path to a backend with mod_proxy",
+    "body": [
+      "ProxyPreserveHost On",
+      "ProxyPass ${1:/} ${2:http://127.0.0.1:8080/}",
+      "ProxyPassReverse ${1:/} ${2:http://127.0.0.1:8080/}"
+    ]
+  },
+  "Directory": {
+    "prefix": "directory",
+    "description": "<Directory> section with access control",
+    "body": [
+      "<Directory ${1:/var/www/example}>",
+      "\tOptions ${2:-Indexes +FollowSymLinks}",
+      "\tAllowOverride ${3:None}",
+      "\tRequire all granted",
+      "</Directory>"
+    ]
+  },
+  "Front controller rewrite": {
+    "prefix": "rewrite-front-controller",
+    "description": "Send every request that is not a file or directory to index.php",
+    "body": [
+      "<IfModule mod_rewrite.c>",
+      "\tRewriteEngine On",
+      "\tRewriteCond %{REQUEST_FILENAME} !-f",
+      "\tRewriteCond %{REQUEST_FILENAME} !-d",
+      "\tRewriteRule ^ ${1:index.php} [L]",
+      "</IfModule>"
+    ]
+  }
+}

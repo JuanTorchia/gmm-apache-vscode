@@ -1,0 +1,94 @@
+name: Publish to VS Code Marketplace
+
+# Publishing uses OIDC only (no stored tokens): it needs an Azure federated
+# credential for this repository and the `marketplace` environment with
+# AZURE_CLIENT_ID / AZURE_TENANT_ID variables. See docs/release.md.
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: marketplace
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24.x'
+          cache: 'npm'
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install client dependencies
+        run: npm ci --legacy-peer-deps --prefix client
+
+      - name: Install server dependencies
+        run: npm ci --legacy-peer-deps --prefix server
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check
+        run: npm run compile
+
+      # Mirrors ci.yml: npm audit only inspects the manifest it is pointed at,
+      # so all three have to be checked before publishing to the Marketplace.
+      - name: Security audit (root)
+        run: npm audit --audit-level=high
+
+      - name: Security audit (client)
+        run: npm audit --audit-level=high --prefix client
+
+      - name: Security audit (server)
+        run: npm audit --audit-level=high --prefix server
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Build bundles
+        run: npm run build
+
+      - name: Integration tests
+        run: xvfb-run -a npm run test:integration
+
+      - name: Package extension
+        run: npx vsce package --no-dependencies
+
+      - name: Inspect package contents
+        run: npm run package:check
+
+      - name: Sign in to Microsoft Entra
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: Publish to Marketplace
+        run: npx @vscode/vsce publish --azure-credential --no-dependencies
+
+      - name: Extract version from tag
+        id: version
+        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          # Release notes are this version's CHANGELOG section only.
+          awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {found=1; next} found && /^## \[/ {exit} found' CHANGELOG.md > release-notes.md
+          test -s release-notes.md
+          gh release create "${GITHUB_REF_NAME}" \
+            --verify-tag \
+            --title "Apache Config v${VERSION}" \
+            --notes-file release-notes.md

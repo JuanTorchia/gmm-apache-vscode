@@ -1,0 +1,81 @@
+name: Bug report
+description: Report incorrect behavior in the extension.
+title: "fix: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please use a minimal sanitized config snippet. Do not include secrets, private keys, certificates, or full production configs.
+  - type: input
+    id: extension-version
+    attributes:
+      label: Extension version
+      placeholder: "0.1.2"
+    validations:
+      required: true
+  - type: input
+    id: vscode-version
+    attributes:
+      label: VS Code version
+      placeholder: "1.110.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - macOS
+        - Windows
+    validations:
+      required: true
+  - type: input
+    id: apache-version
+    attributes:
+      label: Apache httpd version
+      description: Output of `apachectl -v` (or `httpd -v`), if relevant.
+      placeholder: Apache/2.4.62 (Debian)
+  - type: dropdown
+    id: feature
+    attributes:
+      label: Feature area
+      options:
+        - Syntax highlighting
+        - Completion
+        - Validation
+        - Hover
+        - Formatting
+        - Snippets
+        - Go-to-definition
+        - Folding
+        - Extension activation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Minimal sanitized Apache config or .htaccess
+      render: apache
+      description: Include only the smallest config needed to reproduce the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional context
+      description: Screenshots or logs are useful when they do not contain sensitive data.
