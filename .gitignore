@@ -1,0 +1,36 @@
+node_modules/
+client/node_modules/
+server/node_modules/
+client/out/
+server/out/
+out/
+*.vsix
+.vscode-test/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.claude/
+*.tsbuildinfo
+
+# Local credentials and secrets
+serviceaccount.json
+service-account.json
+serviceaccout.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.kubeconfig
+credentials.json
+firebase-adminsdk*.json
+google-application-credentials*.json
+
+# Self-signed demo certificate used by tests and screenshots (no private key).
+!test/fixtures/**/*.pem
+test/integration/out/
+!docs/demo/apache2/ssl/*
+docs/images/frames/
