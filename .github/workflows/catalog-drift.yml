@@ -1,0 +1,31 @@
+name: Directive catalog drift
+
+# Fails when httpd.apache.org documents directives the bundled catalog does not have
+# yet, or when Mozilla publishes a TLS guideline newer than the pinned one.
+# Fix by running `npm run catalog:generate` / updating GUIDELINE_VERSION in
+# scripts/generate-tls-profiles.cjs (docs/tls-lint.md) and opening a PR.
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.x'
+
+      - name: Compare catalog with httpd.apache.org
+        run: npm run catalog:check
+
+      - name: Compare TLS profiles with the Mozilla guideline
+        if: ${{ !cancelled() }}
+        run: npm run tls:check

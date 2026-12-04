@@ -1,0 +1,85 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Apache",
+  "scopeName": "source.apacheconf",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#section-close" },
+    { "include": "#section-open" },
+    { "include": "#rewrite" },
+    { "include": "#directive" }
+  ],
+  "repository": {
+    "comment": {
+      "match": "^\\s*(#).*$",
+      "name": "comment.line.number-sign.apacheconf",
+      "captures": { "1": { "name": "punctuation.definition.comment.apacheconf" } }
+    },
+    "section-open": {
+      "begin": "^\\s*(<)([A-Za-z][A-Za-z0-9_]*)",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.apacheconf" },
+        "2": { "name": "entity.name.tag.section.apacheconf" }
+      },
+      "end": "(>)\\s*$|$",
+      "endCaptures": { "1": { "name": "punctuation.definition.tag.end.apacheconf" } },
+      "patterns": [{ "include": "#values" }]
+    },
+    "section-close": {
+      "match": "^\\s*(</)([A-Za-z][A-Za-z0-9_]*)\\s*(>)",
+      "captures": {
+        "1": { "name": "punctuation.definition.tag.begin.apacheconf" },
+        "2": { "name": "entity.name.tag.section.apacheconf" },
+        "3": { "name": "punctuation.definition.tag.end.apacheconf" }
+      }
+    },
+    "rewrite": {
+      "begin": "^\\s*([Rr][Ee][Ww][Rr][Ii][Tt][Ee](?:[Rr][Uu][Ll][Ee]|[Cc][Oo][Nn][Dd]))\\b",
+      "beginCaptures": { "1": { "name": "keyword.other.directive.rewrite.apacheconf" } },
+      "end": "(?<!\\\\)$",
+      "patterns": [
+        { "match": "\\[[A-Za-z0-9_=,:!%{}./*\\- ]*\\]\\s*$", "name": "constant.other.flags.rewrite.apacheconf" },
+        { "include": "#values" }
+      ]
+    },
+    "directive": {
+      "begin": "^\\s*([A-Za-z][A-Za-z0-9_]*)\\b",
+      "beginCaptures": { "1": { "name": "keyword.other.directive.apacheconf" } },
+      "end": "(?<!\\\\)$",
+      "patterns": [{ "include": "#values" }]
+    },
+    "values": {
+      "patterns": [
+        { "include": "#string-double" },
+        { "include": "#string-single" },
+        { "include": "#variable" },
+        { "match": "(?<![\\w.+-])[+-]?(?:[Oo]n|ON|[Oo]ff|OFF|[Aa]ll|ALL|[Nn]one|NONE|granted|denied)(?![\\w.-])", "name": "constant.language.apacheconf" },
+        { "match": "(?<![\\w.])\\d+(?:\\.\\d+)*(?:[kKmMgG]|ms|s)?(?![\\w.])", "name": "constant.numeric.apacheconf" },
+        { "match": "\\b[A-Za-z][A-Za-z0-9_-]*(?==)", "name": "variable.parameter.apacheconf" },
+        { "match": "\\\\$", "name": "constant.character.escape.line-continuation.apacheconf" }
+      ]
+    },
+    "variable": {
+      "patterns": [
+        { "match": "%\\{[^}]*\\}", "name": "variable.other.server.apacheconf" },
+        { "match": "\\$\\{[^}]*\\}", "name": "variable.other.define.apacheconf" },
+        { "match": "[$%][0-9]", "name": "variable.other.backreference.apacheconf" }
+      ]
+    },
+    "string-double": {
+      "begin": "\"",
+      "end": "\"|(?<!\\\\)$",
+      "name": "string.quoted.double.apacheconf",
+      "patterns": [
+        { "match": "\\\\[\"\\\\]", "name": "constant.character.escape.apacheconf" },
+        { "include": "#variable" }
+      ]
+    },
+    "string-single": {
+      "begin": "'",
+      "end": "'|(?<!\\\\)$",
+      "name": "string.quoted.single.apacheconf",
+      "patterns": [{ "include": "#variable" }]
+    }
+  }
+}
