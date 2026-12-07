@@ -1,10 +1,18 @@
 import * as path from 'path';
-import { commands, ExtensionContext, window } from 'vscode';
+import { commands, ExtensionContext, ViewColumn, window, workspace } from 'vscode';
 import { LanguageClient, LanguageClientOptions, ServerOptions, TransportKind } from 'vscode-languageclient/node';
 import { registerApacheDetection } from './apacheDetectionController';
 import { filterCertViewLenses, isCertViewInstalled, OPEN_IN_CERTVIEW_COMMAND, openInCertView } from './certView';
 import { restartLanguageServer, startLanguageServer } from './languageServerLifecycle';
 import { createStartOnce, startWhenApacheAppears } from './lazyLanguageServer';
+
+interface ConversionResult {
+  readonly content: string;
+  readonly language: 'nginx' | 'caddyfile';
+}
+
+const LSP_CONVERT_TO_NGINX = 'apache.convertDocumentToNginx';
+const LSP_CONVERT_TO_CADDY = 'apache.convertDocumentToCaddy';
 
 let client: LanguageClient | undefined;
 
@@ -24,10 +32,35 @@ export function activate(context: ExtensionContext): void {
         showInformationMessage: window.showInformationMessage,
       });
     }),
-    commands.registerCommand(OPEN_IN_CERTVIEW_COMMAND, openInCertView)
+    commands.registerCommand(OPEN_IN_CERTVIEW_COMMAND, openInCertView),
+    commands.registerCommand('apache.convertToNginx', () => executeConversion(LSP_CONVERT_TO_NGINX, server, lsClient)),
+    commands.registerCommand('apache.convertToCaddy', () => executeConversion(LSP_CONVERT_TO_CADDY, server, lsClient))
   );
   registerApacheDetection(context);
   startWhenApacheAppears(context, () => void server.start());
+}
+
+async function executeConversion(
+  command: typeof LSP_CONVERT_TO_NGINX | typeof LSP_CONVERT_TO_CADDY,
+  server: { start(): Promise<boolean> },
+  lsClient: LanguageClient
+): Promise<void> {
+  const editor = window.activeTextEditor;
+  if (!editor || editor.document.languageId !== 'apache') {
+    await window.showErrorMessage('Open an Apache .htaccess or VirtualHost configuration before converting it.');
+    return;
+  }
+  if (!(await server.start())) return;
+  try {
+    const result = await lsClient.sendRequest<ConversionResult>('workspace/executeCommand', {
+      command,
+      arguments: [{ uri: editor.document.uri.toString(), position: editor.selection.active }],
+    });
+    const document = await workspace.openTextDocument({ language: result.language, content: result.content });
+    await window.showTextDocument(document, { viewColumn: ViewColumn.Beside, preview: false });
+  } catch (error) {
+    await window.showErrorMessage(error instanceof Error ? error.message : String(error));
+  }
 }
 
 export function deactivate(): Thenable<void> | undefined {

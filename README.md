@@ -21,6 +21,16 @@ It was checked against the stock configs of **Debian, Ubuntu and Rocky Linux (RH
 
 ## Features
 
+### Convert `.htaccess` and VirtualHosts to nginx or Caddy
+
+Run **Apache: Convert .htaccess / VirtualHost to nginx** or **… to Caddyfile** from the Command Palette or editor context menu. The generated document opens beside the Apache source. In a normal config the command converts the `<VirtualHost>` under the cursor, or every VirtualHost when the cursor is outside one; a `.htaccess` file is converted as one site.
+
+The converter covers the portable, commonly deployed subset: `Redirect` / `RedirectMatch`; `RewriteRule` with common `RewriteCond` tests and `L`, `R`, `NC`, `QSA`, `NE`; WordPress/Laravel-style front controllers; `ErrorDocument`; response header set/unset; `ExpiresByType`; `DirectoryIndex`; `Options -Indexes`; path denial; basic auth; VirtualHost TLS; and `ProxyPass` / `ProxyPassReverse`. Outputs from the bundled WordPress, Laravel, Symfony, CodeIgniter and h5bp corpus are checked with real `nginx -t` and `caddy adapt` runs in Docker.
+
+This is a migration starting point, not a promise of identical runtime behaviour. Apache module/section conditions, environment-variable rewrites and uncommon flags need manual design; nginx needs `headers-more` to remove response headers; Caddy cannot reference an Apache password file or choose a response header by its response MIME type. Certificate files, document roots and upstreams are referenced, not copied. Every directive without an exact mapping becomes a `TODO` comment containing the original line—nothing is silently discarded.
+
+See [NGINX Config](https://github.com/JuanTorchia/gmm-nginx-vscode), [Caddyfile](https://github.com/JuanTorchia/gmm-caddy-vscode) and [GMM Software Solutions](https://gmmhub.net/?utm_source=extension-readme&utm_medium=listing&utm_campaign=apache-converter).
+
 ### Validation that mirrors `apachectl -t`
 
 ![Diagnostics](docs/images/diagnostics.png)
@@ -190,6 +200,7 @@ npm run build
 npm test                         # unit + integration (integration needs a display, e.g. xvfb-run)
 npm run catalog:generate         # refresh the directive catalog from httpd.apache.org
 npm run tls:generate             # refresh the Mozilla TLS profiles (pinned guideline)
+npm run converter:validate       # nginx -t + caddy adapt for the .htaccess corpus (Docker)
 scripts/check-with-httpd.sh      # check the valid fixtures against real httpd builds (Docker)
 ```
 

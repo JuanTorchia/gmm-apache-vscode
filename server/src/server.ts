@@ -23,6 +23,7 @@ import { provideQuickFixes } from './codeactions/quickFixProvider';
 import { CertificateLoader } from './certificates/certificateLoader';
 import { provideCertificateLenses } from './codelens/certificateLens';
 import { provideCompletions } from './completion/completionProvider';
+import { CONVERT_TO_CADDY, CONVERT_TO_NGINX, ConversionRequest, convertApache } from './conversion/converter';
 import { DocumentPipeline } from './documentPipeline';
 import { DocumentState } from './documentState';
 import { provideFoldingRanges } from './folding/foldingProvider';
@@ -64,6 +65,7 @@ connection.onInitialize((params: InitializeParams): InitializeResult => {
       foldingRangeProvider: true,
       codeLensProvider: { resolveProvider: false },
       codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix] },
+      executeCommandProvider: { commands: [CONVERT_TO_NGINX, CONVERT_TO_CADDY] },
     },
   };
 });
@@ -142,6 +144,16 @@ connection.onCodeAction((params): CodeAction[] =>
 connection.onDocumentFormatting((params): TextEdit[] => {
   const doc = documents.get(params.textDocument.uri);
   return doc ? formatEdits(doc.getText(), params.options) : [];
+});
+
+connection.onExecuteCommand((params) => {
+  if (params.command !== CONVERT_TO_NGINX && params.command !== CONVERT_TO_CADDY) return null;
+  const request = params.arguments?.[0] as ConversionRequest | undefined;
+  if (!request || typeof request.uri !== 'string') throw new Error('The conversion command needs an Apache document URI.');
+  const document = documents.get(request.uri);
+  const ast = astCache.get(request.uri);
+  if (!document || !ast) throw new Error('Open the Apache configuration before converting it.');
+  return convertApache(document.getText(), ast, params.command, request.position);
 });
 
 function lineText(doc: TextDocument, line: number): string {

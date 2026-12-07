@@ -1,8 +1,8 @@
 {
   "name": "gmm-apache-vscode",
   "displayName": "Apache Config (GMM)",
-  "description": "Apache httpd configuration and .htaccess support with real linting: directives checked by context, .htaccess and argument count, mod_rewrite flags and regexes, hover docs from httpd.apache.org, completion, Include navigation, a formatter that never drops lines, TLS and security lint, and CertView integration.",
-  "version": "0.1.0",
+  "description": "Apache httpd and .htaccess linting, completion, formatting, TLS/security checks, certificate insights, and side-by-side conversion to nginx or Caddyfile.",
+  "version": "0.2.0",
   "publisher": "gmm",
   "author": {
     "name": "Juan Torchia"
@@ -33,6 +33,9 @@
     "apache",
     "httpd",
     "apache2",
+    "nginx",
+    "caddy",
+    "migration",
     "htaccess",
     ".htaccess",
     "mod_rewrite",
@@ -267,6 +270,14 @@
       {
         "command": "apache.openInCertView",
         "title": "Apache: Open Certificate in CertView"
+      },
+      {
+        "command": "apache.convertToNginx",
+        "title": "Apache: Convert .htaccess / VirtualHost to nginx"
+      },
+      {
+        "command": "apache.convertToCaddy",
+        "title": "Apache: Convert .htaccess / VirtualHost to Caddyfile"
       }
     ],
     "menus": {
@@ -274,6 +285,18 @@
         {
           "command": "apache.openInCertView",
           "when": "false"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "apache.convertToNginx",
+          "when": "editorLangId == apache",
+          "group": "migration@10"
+        },
+        {
+          "command": "apache.convertToCaddy",
+          "when": "editorLangId == apache",
+          "group": "migration@11"
         }
       ]
     }
@@ -299,7 +322,8 @@
     "demo:capture": "npm run build && tsc -p test/integration/tsconfig.json && xvfb-run -a -s \"-screen 0 1600x1000x24\" node ./test/integration/runTests.js --demo",
     "demo:gifs": "node scripts/generate-demo-gifs.cjs",
     "tls:generate": "node scripts/generate-tls-profiles.cjs",
-    "tls:check": "node scripts/generate-tls-profiles.cjs --check"
+    "tls:check": "node scripts/generate-tls-profiles.cjs --check",
+    "converter:validate": "tsc -b --force && node scripts/validate-conversions.cjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
