@@ -65,6 +65,21 @@ suite('apache extension', () => {
     assert.deepStrictEqual(codes, ['not-allowed-here', 'rewrite-flag', 'syntax', 'unknown-directive']);
   });
 
+  test('opens nginx and Caddy conversions beside the Apache source', async () => {
+    const source = await open('htaccess/wordpress/.htaccess');
+    const sourceColumn = vscode.window.activeTextEditor!.viewColumn;
+    await vscode.commands.executeCommand('apache.convertToNginx');
+    const nginx = vscode.window.activeTextEditor;
+    assert.ok(nginx?.document.getText().includes('try_files $uri $uri/ /index.php$is_args$args;'));
+    assert.notStrictEqual(nginx?.viewColumn, sourceColumn);
+
+    await vscode.window.showTextDocument(source);
+    await vscode.commands.executeCommand('apache.convertToCaddy');
+    const caddy = vscode.window.activeTextEditor;
+    assert.ok(caddy?.document.getText().includes('try_files {path} {path}/ /index.php?{query}'));
+    assert.notStrictEqual(caddy?.viewColumn, sourceColumn);
+  });
+
   test('lints TLS settings and fixes the protocols', async () => {
     const doc = await vscode.workspace.openTextDocument({
       language: 'apache',

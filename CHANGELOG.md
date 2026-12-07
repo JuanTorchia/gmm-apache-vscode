@@ -4,6 +4,14 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
+### Added
+
+- Commands to convert a `.htaccess` file or the selected/all `<VirtualHost>` sections to a side-by-side nginx configuration or Caddyfile, covering redirects, common rewrite conditions and flags, front controllers, errors, headers, expiry, indexes, access denial, basic auth, TLS and reverse proxies.
+- Lossless conversion gaps: every directive without an exact target-server mapping is retained as a `TODO` comment with its original source line.
+- Docker validation of generated nginx and Caddy configurations across the WordPress, Laravel, Symfony, CodeIgniter and h5bp `.htaccess` corpus.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added
@@ -22,5 +30,6 @@ All notable changes to this extension are documented here. The format follows [K
 - Formatter that only re-indents and never adds or removes lines.
 - Snippets for HTTP and HTTPS virtual hosts, HTTPS redirects, reverse proxies, directories and front-controller rewrites.
 
-[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/JuanTorchia/gmm-apache-vscode/releases/tag/v0.1.0
