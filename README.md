@@ -1,5 +1,7 @@
 # Apache Config (GMM) — VS Code Extension
 
+[![Version](https://img.shields.io/visual-studio-marketplace/v/gmm.gmm-apache-vscode?logo=visualstudiocode)](https://marketplace.visualstudio.com/items?itemName=gmm.gmm-apache-vscode)
+[![Installs](https://img.shields.io/visual-studio-marketplace/i/gmm.gmm-apache-vscode)](https://marketplace.visualstudio.com/items?itemName=gmm.gmm-apache-vscode)
 [![CI](https://github.com/JuanTorchia/gmm-apache-vscode/actions/workflows/ci.yml/badge.svg)](https://github.com/JuanTorchia/gmm-apache-vscode/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -7,11 +9,31 @@
 
 Works in VS Code and every Open VSX editor (VSCodium, Cursor, Windsurf, Gitpod, Eclipse Theia).
 
-Built and maintained by [Juan Torchia](https://github.com/JuanTorchia) as part of [GMM Software Solutions](https://gmmhub.net/?utm_source=extension-readme&utm_medium=listing&utm_campaign=listing-links-202611&utm_content=apache-vscode-product).
+Built and maintained by [Juan Torchia](https://github.com/JuanTorchia) as part of [GMM Software Solutions](https://gmmhub.net/products/apache-config-vscode?utm_source=extension-readme&utm_medium=listing&utm_campaign=apache-vscode).
 
 ![Tour: diagnostics, hover docs, completion, mod_rewrite flags, formatting, Include navigation and certificates](docs/images/demo.gif)
 
 ---
+
+## Install
+
+- [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=gmm.gmm-apache-vscode) — choose **Install** or search for **Apache Config (GMM)**.
+- [Open VSX Registry](https://open-vsx.org/extension/gmm/gmm-apache-vscode) — for VSCodium, Cursor, Windsurf, Gitpod and Eclipse Theia.
+- [GMM Hub product page](https://gmmhub.net/products/apache-config-vscode?utm_source=github&utm_medium=readme&utm_campaign=apache-vscode).
+
+Requires VS Code **1.110.0 or newer** and supports Apache httpd **2.4** configuration. A JetBrains edition is intentionally not published while that product decision remains open.
+
+## Feature guide and examples
+
+| Feature | Try it in | Expected result |
+| --- | --- | --- |
+| Validation, completion, hover, outline and formatting | [`examples/virtual-host/app.conf`](examples/virtual-host/app.conf) | Understands a production-shaped redirect and TLS reverse proxy. |
+| Actionable diagnostics | [`examples/diagnostics/broken.conf`](examples/diagnostics/broken.conf) | Reports context, spelling, rewrite flag and unclosed-section errors. |
+| Mozilla TLS lint and quick fixes | [`examples/tls/weak-tls.conf`](examples/tls/weak-tls.conf) | Flags obsolete protocols and offers the safe profile replacement. |
+| `.htaccess` conversion to nginx or Caddy | [`examples/conversion/.htaccess`](examples/conversion/.htaccess) | Opens each generated configuration beside the Apache source. |
+| Certificate checks and CertView | [`examples/certificates/app.conf`](examples/certificates/app.conf) | Shows certificate metadata and a deliberately safe missing-key diagnostic. |
+
+See the [examples guide](examples/README.md). CI opens every documented file with the real extension and asserts each `# EXPECT:` diagnostic.
 
 ## Why another Apache extension
 
@@ -169,24 +191,50 @@ The `apache` language is used for `httpd.conf`, `apache2.conf`, `httpd*.conf`, `
 
 ## Settings
 
+<!-- settings:start -->
 | Setting | Default | Description |
 | --- | --- | --- |
-| `apache.validate.enable` | `true` | Live diagnostics. |
-| `apache.validate.unknownDirectives` | `true` | Warn about directives outside httpd and its official modules. |
-| `apache.validate.ignoredDirectives` | `[]` | Directive names never reported as unknown (third-party modules). |
-| `apache.validate.missingCertificates` | `true` | Report certificate/key files that cannot be found locally (information). |
-| `apache.htaccess.allowOverride` | `["All"]` | The AllowOverride classes your server grants `.htaccess` files; directives needing another class are errors. |
-| `apache.tls.lint.enable` | `true` | Check TLS settings against the Mozilla guidelines. |
-| `apache.tls.profile` | `intermediate` | Mozilla profile: `intermediate` or `modern`. |
-| `apache.tls.lint.disabledRules` | `[]` | TLS rule IDs that are never reported. |
-| `apache.security.lint.enable` | `true` | Report common security misconfigurations. |
-| `apache.security.lint.disabledRules` | `[]` | Security rule IDs that are never reported. |
-| `apache.certificates.diagnostics` | `true` | Report expired/expiring certificates, mismatched keys, names outside the SANs and chain problems. |
-| `apache.certificates.expiryWarningDays` | `30` | Days before expiry that `cert-expiring` starts. |
-| `apache.certificates.allowOutsideWorkspace` | `false` | Read certificate and key files outside the workspace. |
-| `apache.completion.enable` | `true` | Context-aware completion. |
-| `apache.certView.codeLens` | `true` | Show **Open in CertView** when CertView is installed. |
-| `apache.trace.server` | `off` | Language server protocol tracing. |
+| `apache.validate.enable` | `true` | Enable live validation diagnostics in Apache config and `.htaccess` files. |
+| `apache.validate.unknownDirectives` | `true` | Warn about directives that are not part of the official Apache httpd documentation. Directives of common third-party modules (mod_php, mod_wsgi, Passenger, ModSecurity, mod_fcgid, mod_jk, mod_perl, …) and anything inside `<IfModule>` of a third-party module are never reported. |
+| `apache.validate.ignoredDirectives` | `[]` | Directive names that are never reported as unknown, for example directives of a module you compiled in. |
+| `apache.validate.missingCertificates` | `true` | Report `SSLCertificateFile`, `SSLCertificateKeyFile` and related files that cannot be found next to the config or in the workspace (production paths such as `/etc/ssl/certs/site.pem` are also searched inside the workspace). Information only — turn it off when certificates exist only on the server. |
+| `apache.htaccess.allowOverride` | `["All"]` | The `AllowOverride` classes your server grants to `.htaccess` files. Directives that need another class are reported as errors (Apache answers 500 for such a file). `All` (the default) or `None` turns the check off. |
+| `apache.tls.lint.enable` | `true` | Check `SSL*` directives against the [Mozilla Server Side TLS guidelines](https://ssl-config.mozilla.org/) (guideline 6.0): deprecated protocols, weak ciphers, HSTS, cipher order, DH parameters, compression, renegotiation and session ticket keys. |
+| `apache.tls.profile` | `"intermediate"` | Mozilla profile used by the TLS lint. |
+| `apache.tls.lint.disabledRules` | `[]` | TLS lint rules that are never reported. To silence one line instead, add `# gmm-lint-disable-next-line <rule>` above it. |
+| `apache.security.lint.enable` | `true` | Report common Apache security misconfigurations: directory listings, version disclosure, TRACE, `<Directory />` open to everyone, open forward proxies and public `server-status` ([rules](https://github.com/JuanTorchia/gmm-apache-vscode/blob/main/docs/security-lint.md)). |
+| `apache.security.lint.disabledRules` | `[]` | Security lint rules that are never reported. To silence one line instead, add `# gmm-lint-disable-next-line <rule>` above it. |
+| `apache.certificates.diagnostics` | `true` | Inspect the certificates and keys that `SSLCertificateFile`, `SSLCertificateKeyFile` and `SSLCertificateChainFile` point to: expired or expiring certificates, a key that does not match, `ServerName`/`ServerAlias` entries outside the certificate's SANs, and chains that are out of order or lack the intermediate. Only files inside the workspace are read, and private keys are never shown. |
+| `apache.certificates.expiryWarningDays` | `30` | Warn when a certificate expires within this many days. |
+| `apache.certificates.allowOutsideWorkspace` | `false` | Also read certificate and key files outside the workspace folders (for example `/etc/letsencrypt/live/…` on this machine) for hovers and diagnostics. Off by default: such files are skipped silently. |
+| `apache.completion.enable` | `true` | Enable context-aware completion of Apache directives, sections, values and mod_rewrite flags. |
+| `apache.certView.codeLens` | `true` | Show an **Open in CertView** CodeLens above `SSLCertificateFile` and related directives when the [CertView](https://marketplace.visualstudio.com/items?itemName=gmm.certview) extension is installed. |
+| `apache.trace.server` | `"off"` | Controls LSP message tracing. Set to `messages` or `verbose` to debug language server communication. |
+<!-- settings:end -->
+
+This table is generated from [`package.json`](package.json); `npm run docs:settings:check` prevents documentation drift.
+
+## FAQ and troubleshooting
+
+### Why is a `.conf` file not detected as Apache?
+
+Generic `conf.d` and `sites-available` folders are shared by several servers. The extension switches them when Apache sections/directives are recognizable; otherwise choose **Apache** in the language picker or add a `files.associations` entry.
+
+### Why does a valid third-party directive look unknown?
+
+Common third-party modules are already exempt. Add site-specific or custom module directives to `apache.validate.ignoredDirectives`, and include the module/version in a catalog issue if it is broadly useful.
+
+### A certificate or Include path cannot be found
+
+Open the workspace root that mirrors the production `ServerRoot`. Absolute production paths are mapped inside the workspace. External certificate reads remain disabled unless you explicitly enable `apache.certificates.allowOutsideWorkspace`.
+
+### A conversion contains TODO comments
+
+The converter preserves every unsupported directive as a `TODO` instead of guessing. Treat output as a migration starting point, review runtime semantics, then validate it with real nginx/Caddy tooling.
+
+### Diagnostics or completion did not refresh
+
+Run **Developer: Reload Window**, confirm validation/completion settings, and temporarily set `apache.trace.server` to `messages` or `verbose`. Remove secrets and production paths before sharing logs in [Discussions](https://github.com/JuanTorchia/gmm-apache-vscode/discussions).
 
 ## Privacy
 
@@ -205,6 +253,8 @@ scripts/check-with-httpd.sh      # check the valid fixtures against real httpd b
 ```
 
 See [docs/development.md](docs/development.md), [docs/architecture.md](docs/architecture.md), [docs/tls-lint.md](docs/tls-lint.md), [docs/security-lint.md](docs/security-lint.md) and [docs/certificates.md](docs/certificates.md).
+
+See [CONTRIBUTING](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md), [Security Policy](SECURITY.md), [Support guide](SUPPORT.md), and [changelog](CHANGELOG.md). Questions belong in [GitHub Discussions](https://github.com/JuanTorchia/gmm-apache-vscode/discussions).
 
 Need help with this in your team's workflow? [See how to work with GMM](https://gmmhub.net/work-with-gmm?utm_source=extension-readme&utm_medium=listing&utm_campaign=listing-links-202611&utm_content=apache-vscode-work).
 

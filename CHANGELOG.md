@@ -4,6 +4,14 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-09
+
+### Added
+
+- Add realistic, commented examples for virtual hosts, diagnostics, TLS lint, `.htaccess` conversion and certificate checks, opened and asserted by integration tests.
+- Add multichannel installation, compatibility, generated settings, troubleshooting and feature-to-example guidance.
+- Add Discussions-based support, contribution guidance and a code of conduct.
+
 ## [0.2.1] - 2026-12-09
 
 ### Fixed
@@ -38,7 +46,8 @@ All notable changes to this extension are documented here. The format follows [K
 - Formatter that only re-indents and never adds or removes lines.
 - Snippets for HTTP and HTTPS virtual hosts, HTTPS redirects, reverse proxies, directories and front-controller rewrites.
 
-[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/JuanTorchia/gmm-apache-vscode/releases/tag/v0.1.0
