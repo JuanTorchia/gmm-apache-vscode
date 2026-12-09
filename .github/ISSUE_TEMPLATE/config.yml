@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/JuanTorchia/gmm-apache-vscode/blob/main/SECURITY.md
     about: Please follow the private reporting guidance.
   - name: Support guidance
-    url: https://github.com/JuanTorchia/gmm-apache-vscode/blob/main/SUPPORT.md
-    about: Check where to report bugs, feature requests, and questions.
+    url: https://github.com/JuanTorchia/gmm-apache-vscode/discussions
+    about: Ask usage questions and share configurations in GitHub Discussions.

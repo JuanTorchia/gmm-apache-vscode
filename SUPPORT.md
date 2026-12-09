@@ -1,5 +1,7 @@
 # Support
 
+Use [GitHub Discussions](https://github.com/JuanTorchia/gmm-apache-vscode/discussions) for setup help, usage questions, and configuration feedback. Do not open an issue for a question.
+
 ## Bugs
 
 Open a bug report with:

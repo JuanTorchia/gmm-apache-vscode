@@ -9,7 +9,7 @@ async function main() {
   const extensionDevelopmentPath = [path.resolve(__dirname, '../../')];
   const extensionTestsPath = path.resolve(__dirname, './out/suite/index');
   // Screenshots open a copy of docs/demo in a neutral folder so no local path shows up in them.
-  const workspace = demo ? path.join(os.tmpdir(), 'demo') : path.resolve(__dirname, '../fixtures');
+  const workspace = demo ? path.join(os.tmpdir(), 'demo') : path.resolve(__dirname, 'workspace.code-workspace');
   if (demo) {
     fs.rmSync(workspace, { recursive: true, force: true });
     fs.cpSync(path.resolve(__dirname, '../../docs/demo'), workspace, { recursive: true });

@@ -2,7 +2,7 @@
   "name": "gmm-apache-vscode",
   "displayName": "Apache Config (GMM)",
   "description": "Apache httpd and .htaccess linting, completion, formatting, TLS/security checks, certificate insights, and side-by-side conversion to nginx or Caddyfile.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "publisher": "gmm",
   "author": {
     "name": "Juan Torchia"
@@ -15,7 +15,8 @@
   "bugs": {
     "url": "https://github.com/JuanTorchia/gmm-apache-vscode/issues"
   },
-  "homepage": "https://gmmhub.net/?utm_source=marketplace&utm_medium=extension&utm_campaign=gmm-apache-vscode",
+  "homepage": "https://gmmhub.net/products/apache-config-vscode?utm_source=marketplace&utm_medium=extension&utm_campaign=gmm-apache-vscode",
+  "qna": "https://github.com/JuanTorchia/gmm-apache-vscode/discussions",
   "sponsor": {
     "url": "https://github.com/sponsors/JuanTorchia"
   },
@@ -312,6 +313,9 @@
     "watch:server": "esbuild server/src/server.ts --bundle --outfile=server/out/server.js --format=cjs --platform=node --sourcemap --watch",
     "lint": "eslint . && node scripts/check-vscode-types.cjs",
     "lint:fix": "eslint . --fix",
+    "check": "npm run catalog:check && npm run tls:check && npm run docs:settings:check && npm run lint && npm run compile && npm run test:unit && npm run build && npm run package && npm run package:check",
+    "docs:settings": "node scripts/generate-readme-settings.cjs",
+    "docs:settings:check": "node scripts/generate-readme-settings.cjs --check",
     "test": "npm run test:unit && npm run test:integration",
     "test:unit": "jest",
     "test:integration": "tsc -p test/integration/tsconfig.json && node ./test/integration/runTests.js",

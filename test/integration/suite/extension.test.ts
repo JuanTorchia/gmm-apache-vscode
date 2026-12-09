@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 
 const FIXTURES = path.resolve(__dirname, '../../../fixtures');
+const EXAMPLES = path.resolve(__dirname, '../../../../examples');
 const EXTENSION_ID = 'gmm.gmm-apache-vscode';
 
 /** Opens a fixture; files whose name does not say Apache are switched to the apache language. */
@@ -11,6 +12,17 @@ async function open(relative: string): Promise<vscode.TextDocument> {
   if (doc.languageId !== 'apache') doc = await vscode.languages.setTextDocumentLanguage(doc, 'apache');
   await vscode.window.showTextDocument(doc);
   return doc;
+}
+
+async function openExample(relative: string): Promise<vscode.TextDocument> {
+  let doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(EXAMPLES, relative)));
+  if (doc.languageId !== 'apache') doc = await vscode.languages.setTextDocumentLanguage(doc, 'apache');
+  await vscode.window.showTextDocument(doc);
+  return doc;
+}
+
+function expectedDiagnostics(source: string): string[] {
+  return [...source.matchAll(/# EXPECT:\s*([^\n]+)/g)].flatMap((match) => match[1].trim().split(/\s+/)).sort();
 }
 
 async function waitFor<T>(probe: () => T | Thenable<T>, done: (value: T) => boolean, timeoutMs = 15000): Promise<T> {
@@ -148,4 +160,24 @@ suite('apache extension', () => {
     assert.ok(text(hovers).includes('**Certificate** `example.pem`'), text(hovers));
     assert.ok(text(hovers).includes('command:apache.openInCertView'), text(hovers));
   });
+
+  for (const relative of [
+    'virtual-host/app.conf',
+    'diagnostics/broken.conf',
+    'tls/weak-tls.conf',
+    'conversion/.htaccess',
+    'certificates/app.conf',
+  ]) {
+    test(`opens documented example ${relative} and reports its declared diagnostics`, async () => {
+      const doc = await openExample(relative);
+      const expected = expectedDiagnostics(doc.getText());
+      const diagnostics = await waitFor(
+        () => vscode.languages.getDiagnostics(doc.uri),
+        (items) => expected.every((code) => items.some((item) => String(typeof item.code === 'object' ? item.code.value : item.code) === code)),
+        30000
+      );
+      const actual = diagnostics.map((item) => String(typeof item.code === 'object' ? item.code.value : item.code)).sort();
+      assert.deepStrictEqual(actual, expected);
+    });
+  }
 });
