@@ -2,7 +2,7 @@ import * as path from 'path';
 import { X509Certificate } from 'crypto';
 import { pathToFileURL } from 'url';
 import { Hover, MarkupKind, Position } from 'vscode-languageserver-types';
-import { commonName, daysLeft, formatName } from '../certificates/analysis';
+import { commonName, daysLeft, formatName, validFromDate, validToDate } from '../certificates/analysis';
 import { describeKey } from '../certificates/certificateFile';
 import { CertificateLoader } from '../certificates/certificateLoader';
 import { OPEN_IN_CERTVIEW_COMMAND } from '../codelens/certificateLens';
@@ -43,7 +43,8 @@ function certificateHover(reference: string, loader: CertificateLoader, now: Dat
 
 function summary(certificate: X509Certificate, now: Date): string[] {
   const days = daysLeft(certificate, now);
-  const expired = certificate.validToDate.getTime() <= now.getTime();
+  const expires = validToDate(certificate);
+  const expired = expires.getTime() <= now.getTime();
   const remaining = expired ? `**expired ${-days} day${-days === 1 ? '' : 's'} ago**` : `${days} day${days === 1 ? '' : 's'} left`;
   const sans = (certificate.subjectAltName ?? '').replace(/IP Address:/g, 'IP:');
   return [
@@ -52,8 +53,8 @@ function summary(certificate: X509Certificate, now: Date): string[] {
     `| Subject | ${escape(formatName(certificate.subject))} |`,
     `| SAN | ${sans ? escape(sans) : '—'} |`,
     `| Issuer | ${escape(formatName(certificate.issuer))} |`,
-    `| Valid from | ${day(certificate.validFromDate)} |`,
-    `| Expires | ${day(certificate.validToDate)} (${remaining}) |`,
+    `| Valid from | ${day(validFromDate(certificate))} |`,
+    `| Expires | ${day(expires)} (${remaining}) |`,
     `| Key | ${describeKey(certificate.publicKey)} |`,
   ];
 }

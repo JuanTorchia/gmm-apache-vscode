@@ -2,7 +2,7 @@
   "name": "gmm-apache-vscode",
   "displayName": "Apache Config (GMM)",
   "description": "Apache httpd and .htaccess linting, completion, formatting, TLS/security checks, certificate insights, and side-by-side conversion to nginx or Caddyfile.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "gmm",
   "author": {
     "name": "Juan Torchia"
@@ -21,7 +21,7 @@
   },
   "engines": {
     "vscode": "^1.110.0",
-    "node": ">=24.0.0"
+    "node": ">=22.0.0"
   },
   "categories": [
     "Programming Languages",
