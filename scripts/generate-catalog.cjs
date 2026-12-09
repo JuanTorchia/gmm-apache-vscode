@@ -10,6 +10,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const xss = require('xss');
 
 const DOCS_BASE = 'https://httpd.apache.org/docs/2.4/mod/';
 const HTTPD_TAG = '2.4.71';
@@ -42,6 +43,7 @@ async function fetchText(url, cacheDir) {
 }
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', mdash: '—', ndash: '–', para: '¶' };
+const STRIP_HTML = { whiteList: {}, stripIgnoreTag: true, stripIgnoreTagBody: ['script', 'style'] };
 
 function decodeEntities(text) {
   return text.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, entity) => {
@@ -53,8 +55,12 @@ function decodeEntities(text) {
   });
 }
 
+function stripHtml(html) {
+  return xss(html, STRIP_HTML);
+}
+
 function htmlToText(html) {
-  return decodeEntities(html.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+  return decodeEntities(stripHtml(html.replace(/<br\s*\/?>/gi, '\n'))).replace(/\s+/g, ' ').trim();
 }
 
 /** Converts a fragment of httpd doc HTML into compact Markdown. */
@@ -62,7 +68,7 @@ function htmlToMarkdown(html, pageUrl) {
   // Code blocks are set aside first: their `<Directory>` lines must survive the tag stripping below.
   const code = [];
   const keep = (body) => {
-    code.push(`\`\`\`apache\n${decodeEntities(body.replace(/<[^>]+>/g, '')).replace(/^\n+|\s+$/g, '')}\n\`\`\``);
+    code.push(`\`\`\`apache\n${decodeEntities(stripHtml(body)).replace(/^\n+|\s+$/g, '')}\n\`\`\``);
     return `\n\n@@CODE${code.length - 1}@@\n\n`;
   };
   let text = html
@@ -70,14 +76,14 @@ function htmlToMarkdown(html, pageUrl) {
     .replace(/<pre[^>]*>([\s\S]*?)<\/pre>/gi, (_, body) => keep(body))
     .replace(/<div class="(?:note|warning)">\s*<h3>([\s\S]*?)<\/h3>/gi, (_, title) => `\n\n**${htmlToText(title)}:** `)
     .replace(/<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href, label) => {
-      const absolute = new URL(decodeEntities(href), pageUrl).toString();
-      return `[${label.replace(/<[^>]+>/g, '')}](${absolute})`;
+      const absolute = new URL(decodeEntities(href), pageUrl);
+      const text = stripHtml(label);
+      return absolute.protocol === 'http:' || absolute.protocol === 'https:' ? `[${text}](${absolute.toString()})` : text;
     })
-    .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, (_, inline) => `\`${inline.replace(/<[^>]+>/g, '')}\``)
+    .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, (_, inline) => `\`${stripHtml(inline)}\``)
     .replace(/<li>/gi, '\n- ')
-    .replace(/<\/p>|<p>|<\/div>|<div[^>]*>|<dt>|<\/dd>/gi, '\n\n')
-    .replace(/<[^>]+>/g, '');
-  text = decodeEntities(text);
+    .replace(/<\/p>|<p>|<\/div>|<div[^>]*>|<dt>|<\/dd>/gi, '\n\n');
+  text = decodeEntities(stripHtml(text));
   const blocks = [];
   for (const block of text.split(/\n{2,}/)) {
     const placeholder = /^@@CODE(\d+)@@$/.exec(block.trim());

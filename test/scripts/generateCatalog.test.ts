@@ -1,5 +1,5 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { parseModulePage, parseCommandTables, sourceContexts } = require('../../scripts/generate-catalog.cjs');
+const { htmlToMarkdown, parseModulePage, parseCommandTables, sourceContexts } = require('../../scripts/generate-catalog.cjs');
 
 const PAGE = `
 <div class="directive-section"><h2 id="exampledir"><span id="ExampleDir">ExampleDir</span> Directive <a title="Permanent link" href="#exampledir" class="permalink">&para;</a></h2>
@@ -45,6 +45,17 @@ describe('catalog generator', () => {
     expect(entry.description).toContain('Turns the `example` on. See [other](https://httpd.apache.org/docs/2.4/mod/mod_example.html#other).');
     expect(entry.description).toContain('```apache\nExampleDir On\n```');
     expect(section).toMatchObject({ name: 'Section', section: true, syntax: '<Section name> ... </Section>', contexts: ['server config'] });
+  });
+
+  it('sanitizes malformed markup and unsafe links in generated documentation', () => {
+    const markdown = htmlToMarkdown(
+      '<p>Safe <script>alert(1)</script> text.</p><p><a href="javascript:alert(2)"><strong>unsafe link</strong></a></p><pre>&lt;Directory /srv/www&gt;</pre>',
+      'https://httpd.apache.org/docs/2.4/mod/core.html',
+    );
+    expect(markdown).toContain('Safe text.');
+    expect(markdown).toContain('unsafe link');
+    expect(markdown).toContain('```apache\n<Directory /srv/www>\n```');
+    expect(markdown).not.toMatch(/<script|javascript:|alert\(/i);
   });
 
   it('reads argument shapes from httpd command tables, including mod_ssl macros', () => {
