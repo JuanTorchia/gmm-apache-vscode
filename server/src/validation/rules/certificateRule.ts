@@ -1,6 +1,6 @@
 import { X509Certificate } from 'crypto';
 import { Diagnostic, DiagnosticSeverity } from 'vscode-languageserver-types';
-import { chainProblem, commonName, daysLeft, sanCoversName, serverNameHosts, subjectAltNames } from '../../certificates/analysis';
+import { chainProblem, commonName, daysLeft, sanCoversName, serverNameHosts, subjectAltNames, validToDate } from '../../certificates/analysis';
 import { parsePrivateKey } from '../../certificates/certificateFile';
 import { CertificateLoader } from '../../certificates/certificateLoader';
 import { Directive, Token } from '../../parser/ast';
@@ -56,9 +56,10 @@ function checkPairs(context: RuleContext, loader: CertificateLoader, group: read
 
 function expiry({ now, options }: RuleContext, arg: Token, certificate: X509Certificate, label: string): Diagnostic[] {
   const days = daysLeft(certificate, now);
-  const date = certificate.validToDate.toISOString().slice(0, 10);
+  const expires = validToDate(certificate);
+  const date = expires.toISOString().slice(0, 10);
   const who = `(${commonName(certificate)})`;
-  if (certificate.validToDate.getTime() <= now.getTime()) {
+  if (expires.getTime() <= now.getTime()) {
     return [diagnostic(arg.range, `${label} expired on ${date} ${who}.`, Codes.certExpired, DiagnosticSeverity.Warning)];
   }
   if (days > options.certificates.expiryWarningDays) return [];

@@ -3658,11 +3658,26 @@
    ],
    "status": "Extension",
    "url": "https://httpd.apache.org/docs/2.4/mod/mod_dav_fs.html#davlockdb",
-   "description": "Use the `DavLockDB` directive to specify the full path to the lock database, excluding an extension. If the path is not absolute, it will be taken relative to `[ServerRoot](https://httpd.apache.org/docs/2.4/mod/core.html#serverroot)`. The implementation of `[mod_dav_fs](https://httpd.apache.org/docs/2.4/mod/mod_dav_fs.html)` uses a SDBM database to track user locks.\n\n```apache\nDavLockDB \"var/DavLock\"\n```\n\nThe directory containing the lock database file must be writable by the `[User](https://httpd.apache.org/docs/2.4/mod/mod_unixd.html#user)` and `[Group](https://httpd.apache.org/docs/2.4/mod/mod_unixd.html#group)` under which Apache is running. For security reasons, you should create a directory for this purpose rather than changing the permissions on an existing directory. In the above example, Apache will create files in the `var/` directory under the `[ServerRoot](https://httpd.apache.org/docs/2.4/mod/core.html#serverroot)` with the base filename `DavLock` and extension name chosen by the server.",
+   "description": "Use the `DavLockDB` directive to specify the full path to the lock database, excluding an extension. If the path is not absolute, it will be taken relative to `[ServerRoot](https://httpd.apache.org/docs/2.4/mod/core.html#serverroot)`. The implementation of `[mod_dav_fs](https://httpd.apache.org/docs/2.4/mod/mod_dav_fs.html)` uses a database to track user locks. The type of database file can be changed using `[DavLockDBType](https://httpd.apache.org/docs/2.4/mod/mod_dav_fs.html#davlockdbtype)`.\n\n```apache\nDavLockDB \"var/DavLock\"\n```\n\nThe directory containing the lock database file must be writable by the `[User](https://httpd.apache.org/docs/2.4/mod/mod_unixd.html#user)` and `[Group](https://httpd.apache.org/docs/2.4/mod/mod_unixd.html#group)` under which Apache is running. For security reasons, you should create a directory for this purpose rather than changing the permissions on an existing directory. In the above example, Apache will create files in the `var/` directory under the `[ServerRoot](https://httpd.apache.org/docs/2.4/mod/core.html#serverroot)` with the base filename `DavLock` and extension name chosen by the server.",
    "args": {
     "min": 1,
     "max": 1
    }
+  },
+  {
+   "name": "DavLockDBType",
+   "module": "mod_dav_fs",
+   "summary": "Database type of the DAV lock database",
+   "syntax": "DavLockDBType dbm-type",
+   "contexts": [
+    "server config",
+    "virtual host"
+   ],
+   "status": "Extension",
+   "url": "https://httpd.apache.org/docs/2.4/mod/mod_dav_fs.html#davlockdbtype",
+   "description": "Use the `DavLockDBType` directive to specify the type of the database file. If the directive is not used, the `apr_dbm` hard-coded default database type is used, which is equivalent to using `DavLockDBType default`.",
+   "default": "DavLockDBType default",
+   "compatibility": "Available in version 2.4.72 and later."
   },
   {
    "name": "DavLockDiscovery",
@@ -6032,8 +6047,7 @@
    "summary": "Sed command to filter request data (typically POST data)",
    "syntax": "InputSed sed-command",
    "contexts": [
-    "directory",
-    ".htaccess"
+    "directory"
    ],
    "status": "Experimental",
    "url": "https://httpd.apache.org/docs/2.4/mod/mod_sed.html#inputsed",
@@ -8652,8 +8666,7 @@
    "summary": "Sed command for filtering response content",
    "syntax": "OutputSed sed-command",
    "contexts": [
-    "directory",
-    ".htaccess"
+    "directory"
    ],
    "status": "Experimental",
    "url": "https://httpd.apache.org/docs/2.4/mod/mod_sed.html#outputsed",

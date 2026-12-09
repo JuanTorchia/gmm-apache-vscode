@@ -47,6 +47,7 @@ async function main() {
 
   try {
     await runTests({
+      version: process.env.VSCODE_VERSION || 'stable',
       extensionDevelopmentPath,
       extensionTestsPath,
       launchArgs,

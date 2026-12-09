@@ -4,6 +4,14 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-09
+
+### Fixed
+
+- Keep certificate diagnostics, hovers and CodeLens working on the Node 22 runtime bundled with the minimum supported VS Code release.
+- Refresh the Apache 2.4 directive catalog with `DavLockDBType` and corrected `InputSed`/`OutputSed` contexts.
+- Test the minimum and latest supported VS Code releases and a generated Apache configuration larger than 5,000 lines.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added
@@ -30,6 +38,7 @@ All notable changes to this extension are documented here. The format follows [K
 - Formatter that only re-indents and never adds or removes lines.
 - Snippets for HTTP and HTTPS virtual hosts, HTTPS redirects, reverse proxies, directories and front-controller rewrites.
 
-[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/JuanTorchia/gmm-apache-vscode/releases/tag/v0.1.0

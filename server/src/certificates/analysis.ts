@@ -3,9 +3,27 @@ import { X509Certificate } from 'crypto';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Node 23.8 added the Date-valued X509Certificate validity properties, but the
+ * minimum supported VS Code still runs extension processes on Node 22. Fall
+ * back to the long-standing string properties so certificate inspection does
+ * not crash the language server there.
+ */
+export function validFromDate(certificate: X509Certificate): Date {
+  return usableDate(certificate.validFromDate) ?? new Date(certificate.validFrom);
+}
+
+export function validToDate(certificate: X509Certificate): Date {
+  return usableDate(certificate.validToDate) ?? new Date(certificate.validTo);
+}
+
+function usableDate(value: Date | undefined): Date | undefined {
+  return value && Number.isFinite(value.getTime()) ? value : undefined;
+}
+
 /** Whole days until the certificate expires; negative once it has. */
 export function daysLeft(certificate: X509Certificate, now: Date): number {
-  return Math.floor((certificate.validToDate.getTime() - now.getTime()) / DAY_MS);
+  return Math.floor((validToDate(certificate).getTime() - now.getTime()) / DAY_MS);
 }
 
 /** One line per RDN joined with ", " (`CN=example.test, O=GMM`). */
