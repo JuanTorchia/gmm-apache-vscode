@@ -4,6 +4,10 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+### Added
+
+- Add a documented Windows smoke test for the optional real-httpd fixture checks and native nginx/Caddy conversion validation, including path quoting, Apache file discovery and exact tool versions.
+
 ## [0.2.2] - 2026-12-09
 
 ### Added

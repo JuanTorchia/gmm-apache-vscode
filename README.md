@@ -252,6 +252,8 @@ npm run converter:validate       # nginx -t + caddy adapt for the .htaccess corp
 scripts/check-with-httpd.sh      # check the valid fixtures against real httpd builds (Docker)
 ```
 
+On Windows, [docs/windows-smoke.md](docs/windows-smoke.md) repeats the httpd fixture checks and the converter validation with native Apache Lounge, nginx and Caddy binaries, including path quoting and Apache file discovery.
+
 See [docs/development.md](docs/development.md), [docs/architecture.md](docs/architecture.md), [docs/tls-lint.md](docs/tls-lint.md), [docs/security-lint.md](docs/security-lint.md) and [docs/certificates.md](docs/certificates.md).
 
 See [CONTRIBUTING](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md), [Security Policy](SECURITY.md), [Support guide](SUPPORT.md), and [changelog](CHANGELOG.md). Questions belong in [GitHub Discussions](https://github.com/JuanTorchia/gmm-apache-vscode/discussions).
