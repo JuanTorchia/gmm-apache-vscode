@@ -38,6 +38,10 @@ Every file under `test/fixtures/stock`, `test/fixtures/htaccess` and `test/fixtu
 
 When you add a rule, add a fixture that exercises the valid side of it too. `test/fixtures/mozilla` holds generator output that must stay clean with the TLS lint on.
 
+## Windows smoke test
+
+`scripts/check-with-httpd.sh` and `npm run converter:validate` need Docker. To repeat the real-httpd fixture checks and the nginx/Caddy validation with native Windows binaries, follow [windows-smoke.md](windows-smoke.md). It records the exact tool versions (Apache Lounge httpd 2.4.72, nginx 1.30.9, Caddy 2.11.9), the Windows quoting and Apache file-discovery differences, and the expected output for each step.
+
 ## Directive catalog
 
 `server/src/data/directives.json` is generated, never edited by hand:
