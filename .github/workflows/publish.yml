@@ -74,7 +74,7 @@ jobs:
           allow-no-subscriptions: true
 
       - name: Publish to Marketplace
-        run: npx @vscode/vsce publish --azure-credential --no-dependencies
+        run: npx @vscode/vsce publish --azure-credential --no-dependencies --skip-duplicate
 
       - name: Extract version from tag
         id: version
@@ -88,7 +88,9 @@ jobs:
           # Release notes are this version's CHANGELOG section only.
           awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {found=1; next} found && /^## \[/ {exit} found' CHANGELOG.md > release-notes.md
           test -s release-notes.md
-          gh release create "${GITHUB_REF_NAME}" \
-            --verify-tag \
-            --title "Apache Config v${VERSION}" \
-            --notes-file release-notes.md
+          # Idempotent: a re-run, or a release created by hand, updates it instead of failing with 422.
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release edit "${GITHUB_REF_NAME}" --title "Apache Config v${VERSION}" --notes-file release-notes.md
+          else
+            gh release create "${GITHUB_REF_NAME}" --verify-tag --title "Apache Config v${VERSION}" --notes-file release-notes.md
+          fi
