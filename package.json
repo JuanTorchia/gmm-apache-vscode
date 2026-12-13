@@ -2,7 +2,7 @@
   "name": "gmm-apache-vscode",
   "displayName": "Apache Config (GMM)",
   "description": "Apache httpd and .htaccess linting, completion, formatting, TLS/security checks, certificate insights, and side-by-side conversion to nginx or Caddyfile.",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "publisher": "gmm",
   "author": {
     "name": "Juan Torchia"
@@ -251,6 +251,11 @@
           "default": true,
           "markdownDescription": "Show an **Open in CertView** CodeLens above `SSLCertificateFile` and related directives when the [CertView](https://marketplace.visualstudio.com/items?itemName=gmm.certview) extension is installed."
         },
+        "apache.ratingPrompt.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Occasionally ask for a review or a GitHub star, at most twice and only after the extension has validated Apache files on several days. Nothing is sent anywhere; links open in your browser only when you click them."
+        },
         "apache.trace.server": {
           "type": "string",
           "default": "off",
@@ -279,6 +284,10 @@
       {
         "command": "apache.convertToCaddy",
         "title": "Apache: Convert .htaccess / VirtualHost to Caddyfile"
+      },
+      {
+        "command": "apache.openGitHubLinks",
+        "title": "Apache Config (GMM): Star on GitHub / Report an Issue"
       }
     ],
     "menus": {

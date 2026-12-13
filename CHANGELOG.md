@@ -4,6 +4,14 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
+### Added
+
+- Add the **Apache Config (GMM): Star on GitHub / Report an Issue** command, with links to star the repository, report an issue or open Discussions.
+- Occasionally ask for a review or a GitHub star (Rate, Star on GitHub, Later, Don't ask again), at most twice, never in the first session and only after Apache files were validated on several days. Editors other than Microsoft VS Code link to Open VSX reviews. Disable it with `apache.ratingPrompt.enabled`.
+- Compare this extension with the other Apache httpd config extensions in the README.
+
 ## [0.2.2] - 2026-12-09
 
 ### Added

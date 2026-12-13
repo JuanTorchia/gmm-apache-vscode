@@ -4,6 +4,7 @@
 [![Installs](https://img.shields.io/visual-studio-marketplace/i/gmm.gmm-apache-vscode)](https://marketplace.visualstudio.com/items?itemName=gmm.gmm-apache-vscode)
 [![CI](https://github.com/JuanTorchia/gmm-apache-vscode/actions/workflows/ci.yml/badge.svg)](https://github.com/JuanTorchia/gmm-apache-vscode/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/JuanTorchia/gmm-apache-vscode?style=social)](https://github.com/JuanTorchia/gmm-apache-vscode)
 
 **Apache httpd and `.htaccess` support that actually lints.** Catch what `apachectl -t` (or a 500 from a broken `.htaccess`) would tell you — a directive outside its context, the wrong number of arguments, a `RewriteRule` flag that does not exist, an unclosed `<VirtualHost>` — while you type, with the official httpd.apache.org documentation one hover away.
 
@@ -21,6 +22,8 @@ Built and maintained by [Juan Torchia](https://github.com/JuanTorchia) as part o
 - [Open VSX Registry](https://open-vsx.org/extension/gmm/gmm-apache-vscode) — for VSCodium, Cursor, Windsurf, Gitpod and Eclipse Theia.
 - [GMM Hub product page](https://gmmhub.net/products/apache-config-vscode?utm_source=github&utm_medium=readme&utm_campaign=apache-vscode).
 
+Open source on GitHub. If it helps you, [a star](https://github.com/JuanTorchia/gmm-apache-vscode) helps others find it. Bugs and ideas go to [Issues](https://github.com/JuanTorchia/gmm-apache-vscode/issues) or [Discussions](https://github.com/JuanTorchia/gmm-apache-vscode/discussions), also reachable from the Command Palette with **Apache Config (GMM): Star on GitHub / Report an Issue**.
+
 Requires VS Code **1.110.0 or newer** and supports Apache httpd **2.4** configuration. A JetBrains edition is intentionally not published while that product decision remains open.
 
 ## Feature guide and examples
@@ -35,11 +38,23 @@ Requires VS Code **1.110.0 or newer** and supports Apache httpd **2.4** configur
 
 See the [examples guide](examples/README.md). CI opens every documented file with the real extension and asserts each `# EXPECT:` diagnostic.
 
-## Why another Apache extension
+## Why this extension / How it compares
 
-The Apache extensions on the Marketplace highlight syntax and stop there. This one ships a language server with a catalog of **all 731 directives of httpd 2.4 and its official modules** (generated from httpd.apache.org: syntax, default, context, AllowOverride class, module, status), with argument counts taken from httpd's own command tables, and uses it to validate, complete and document your config.
+This one ships a language server with a catalog of **all 731 directives of httpd 2.4 and its official modules** (generated from httpd.apache.org: syntax, default, context, AllowOverride class, module, status), with argument counts taken from httpd's own command tables, and uses it to validate, complete and document your config.
 
 It was checked against the stock configs of **Debian, Ubuntu and Rocky Linux (RHEL)**, the official `httpd` image, and the `.htaccess` files of **WordPress, Laravel, Symfony, CodeIgniter and h5bp** — every one accepted by a real httpd — so that **valid configs produce zero diagnostics**.
+
+Other Apache httpd config extensions on the VS Code Marketplace, as of December 2026 (versions and dates from the Marketplace and GitHub):
+
+| Extension | What it does | Latest release | Open VSX |
+| --- | --- | --- | --- |
+| **Apache Config (GMM)** (this one) | Highlighting, snippets, language server: validation, completion, hover docs, outline, formatting, TLS/security lint, certificate checks, nginx/Caddy conversion | 0.2.2, December 2026 | Yes |
+| [Apache Conf](https://marketplace.visualstudio.com/items?itemName=mrmlnc.vscode-apache) ([source](https://github.com/mrmlnc/vscode-apache)) | Syntax highlighting for `.conf`, `.htaccess`, `.htgroups` and `.htpasswd` files, ported from ApacheConf.tmLanguage; the most installed Apache config extension | 1.2.0, January 2019 | Yes |
+| [Apache Conf Snippets](https://marketplace.visualstudio.com/items?itemName=eiminsasete.apacheconf-snippets) ([source](https://github.com/hrdtbs/vscode-apacheconf-snippets)) | Snippets for common `.htaccess` recipes (redirects, HTTPS, security headers, caching); requires Apache Conf | 1.4.0, July 2024 | No |
+| [Htaccess Tester](https://marketplace.visualstudio.com/items?itemName=kevinquillen.htaccess-tester) ([source](https://github.com/kevinquillen/htaccess-tester-vscode)) | Tests `RewriteRule`/`RewriteCond` against a URL offline, with per-rule traces and saved test cases; complements an editor extension | 1.1.0, December 2025 | No |
+| [Apache Extension Pack](https://marketplace.visualstudio.com/items?itemName=mpty.pack-apache) | Installs Apache Conf and Apache Conf Snippets together | 0.1.1, July 2020 | No |
+
+Apache Conf and Apache Conf Snippets are the right choice if you only want highlighting or snippets; Htaccess Tester answers "where does this URL go?", which this extension does not, and the two can be installed together.
 
 ## Features
 
@@ -209,6 +224,7 @@ The `apache` language is used for `httpd.conf`, `apache2.conf`, `httpd*.conf`, `
 | `apache.certificates.allowOutsideWorkspace` | `false` | Also read certificate and key files outside the workspace folders (for example `/etc/letsencrypt/live/…` on this machine) for hovers and diagnostics. Off by default: such files are skipped silently. |
 | `apache.completion.enable` | `true` | Enable context-aware completion of Apache directives, sections, values and mod_rewrite flags. |
 | `apache.certView.codeLens` | `true` | Show an **Open in CertView** CodeLens above `SSLCertificateFile` and related directives when the [CertView](https://marketplace.visualstudio.com/items?itemName=gmm.certview) extension is installed. |
+| `apache.ratingPrompt.enabled` | `true` | Occasionally ask for a review or a GitHub star, at most twice and only after the extension has validated Apache files on several days. Nothing is sent anywhere; links open in your browser only when you click them. |
 | `apache.trace.server` | `"off"` | Controls LSP message tracing. Set to `messages` or `verbose` to debug language server communication. |
 <!-- settings:end -->
 
@@ -238,7 +254,7 @@ Run **Developer: Reload Window**, confirm validation/completion settings, and te
 
 ## Privacy
 
-No telemetry, no network access. The extension reads the Apache files you open and the certificate, key, DH parameter and included files they reference inside your workspace (outside it only if you opt in). Private keys are only checked against their certificate; their content is never shown or sent anywhere.
+No telemetry, no network access. The only exception is opening a GitHub or review page in your browser when you click one of those links (an occasional, dismissible prompt asks after several days of use; turn it off with `apache.ratingPrompt.enabled`). The extension reads the Apache files you open and the certificate, key, DH parameter and included files they reference inside your workspace (outside it only if you opt in). Private keys are only checked against their certificate; their content is never shown or sent anywhere.
 
 ## Development
 

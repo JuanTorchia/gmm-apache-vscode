@@ -4,7 +4,9 @@ import { LanguageClient, LanguageClientOptions, ServerOptions, TransportKind } f
 import { registerApacheDetection } from './apacheDetectionController';
 import { filterCertViewLenses, isCertViewInstalled, OPEN_IN_CERTVIEW_COMMAND, openInCertView } from './certView';
 import { restartLanguageServer, startLanguageServer } from './languageServerLifecycle';
+import { GITHUB_LINKS_COMMAND, openGitHubLinks } from './githubLinks';
 import { createStartOnce, startWhenApacheAppears } from './lazyLanguageServer';
+import { createRatingPrompt, SuccessfulUseListener } from './ratingPromptController';
 
 interface ConversionResult {
   readonly content: string;
@@ -17,7 +19,8 @@ const LSP_CONVERT_TO_CADDY = 'apache.convertDocumentToCaddy';
 let client: LanguageClient | undefined;
 
 export function activate(context: ExtensionContext): void {
-  const lsClient = createLanguageClient(context);
+  const onSuccessfulUse = createRatingPrompt(context);
+  const lsClient = createLanguageClient(context, onSuccessfulUse);
   client = lsClient;
   const server = createStartOnce(() => startLanguageServer(lsClient, { showErrorMessage: window.showErrorMessage }));
 
@@ -33,8 +36,13 @@ export function activate(context: ExtensionContext): void {
       });
     }),
     commands.registerCommand(OPEN_IN_CERTVIEW_COMMAND, openInCertView),
-    commands.registerCommand('apache.convertToNginx', () => executeConversion(LSP_CONVERT_TO_NGINX, server, lsClient)),
-    commands.registerCommand('apache.convertToCaddy', () => executeConversion(LSP_CONVERT_TO_CADDY, server, lsClient))
+    commands.registerCommand('apache.convertToNginx', () =>
+      executeConversion(LSP_CONVERT_TO_NGINX, server, lsClient, onSuccessfulUse)
+    ),
+    commands.registerCommand('apache.convertToCaddy', () =>
+      executeConversion(LSP_CONVERT_TO_CADDY, server, lsClient, onSuccessfulUse)
+    ),
+    commands.registerCommand(GITHUB_LINKS_COMMAND, openGitHubLinks)
   );
   registerApacheDetection(context);
   startWhenApacheAppears(context, () => void server.start());
@@ -43,7 +51,8 @@ export function activate(context: ExtensionContext): void {
 async function executeConversion(
   command: typeof LSP_CONVERT_TO_NGINX | typeof LSP_CONVERT_TO_CADDY,
   server: { start(): Promise<boolean> },
-  lsClient: LanguageClient
+  lsClient: LanguageClient,
+  onSuccessfulUse: SuccessfulUseListener
 ): Promise<void> {
   const editor = window.activeTextEditor;
   if (!editor || editor.document.languageId !== 'apache') {
@@ -58,6 +67,7 @@ async function executeConversion(
     });
     const document = await workspace.openTextDocument({ language: result.language, content: result.content });
     await window.showTextDocument(document, { viewColumn: ViewColumn.Beside, preview: false });
+    onSuccessfulUse();
   } catch (error) {
     await window.showErrorMessage(error instanceof Error ? error.message : String(error));
   }
@@ -67,7 +77,7 @@ export function deactivate(): Thenable<void> | undefined {
   return client?.stop();
 }
 
-function createLanguageClient(context: ExtensionContext): LanguageClient {
+function createLanguageClient(context: ExtensionContext, onSuccessfulUse: SuccessfulUseListener): LanguageClient {
   const serverModule = context.asAbsolutePath(path.join('server', 'out', 'server.js'));
   const serverOptions: ServerOptions = {
     run: { module: serverModule, transport: TransportKind.ipc },
@@ -87,6 +97,10 @@ function createLanguageClient(context: ExtensionContext): LanguageClient {
     markdown: { isTrusted: { enabledCommands: [OPEN_IN_CERTVIEW_COMMAND] } },
     traceOutputChannel: window.createOutputChannel('Apache (Trace)', { log: true }),
     middleware: {
+      handleDiagnostics: (uri, diagnostics, next) => {
+        next(uri, diagnostics);
+        onSuccessfulUse();
+      },
       provideCodeLenses: async (document, token, next) => {
         const lenses = await next(document, token);
         return lenses ? filterCertViewLenses(lenses, isCertViewInstalled()) : lenses;
