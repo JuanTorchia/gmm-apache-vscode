@@ -1,4 +1,4 @@
-# Apache Config (GMM) — VS Code Extension
+# Apache Conf & .htaccess Language Support for VS Code
 
 [![Version](https://img.shields.io/visual-studio-marketplace/v/gmm.gmm-apache-vscode?logo=visualstudiocode)](https://marketplace.visualstudio.com/items?itemName=gmm.gmm-apache-vscode)
 [![Installs](https://img.shields.io/visual-studio-marketplace/i/gmm.gmm-apache-vscode)](https://marketplace.visualstudio.com/items?itemName=gmm.gmm-apache-vscode)
@@ -18,7 +18,7 @@ Built and maintained by [Juan Torchia](https://github.com/JuanTorchia) as part o
 
 ## Install
 
-- [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=gmm.gmm-apache-vscode) — choose **Install** or search for **Apache Config (GMM)**.
+- [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=gmm.gmm-apache-vscode) — choose **Install** or search for **Apache Conf & .htaccess Language Support**.
 - [Open VSX Registry](https://open-vsx.org/extension/gmm/gmm-apache-vscode) — for VSCodium, Cursor, Windsurf, Gitpod and Eclipse Theia.
 - [GMM Hub product page](https://gmmhub.net/products/apache-config-vscode?utm_source=github&utm_medium=readme&utm_campaign=apache-vscode).
 
@@ -48,7 +48,7 @@ Other Apache httpd config extensions on the VS Code Marketplace, as of December 
 
 | Extension | What it does | Latest release | Open VSX |
 | --- | --- | --- | --- |
-| **Apache Config (GMM)** (this one) | Highlighting, snippets, language server: validation, completion, hover docs, outline, formatting, TLS/security lint, certificate checks, nginx/Caddy conversion | 0.2.2, December 2026 | Yes |
+| **Apache Conf & .htaccess Language Support** (this one) | Highlighting, snippets, language server: validation, completion, hover docs, outline, formatting, TLS/security lint, certificate checks, nginx/Caddy conversion | 0.2.2, December 2026 | Yes |
 | [Apache Conf](https://marketplace.visualstudio.com/items?itemName=mrmlnc.vscode-apache) ([source](https://github.com/mrmlnc/vscode-apache)) | Syntax highlighting for `.conf`, `.htaccess`, `.htgroups` and `.htpasswd` files, ported from ApacheConf.tmLanguage; the most installed Apache config extension | 1.2.0, January 2019 | Yes |
 | [Apache Conf Snippets](https://marketplace.visualstudio.com/items?itemName=eiminsasete.apacheconf-snippets) ([source](https://github.com/hrdtbs/vscode-apacheconf-snippets)) | Snippets for common `.htaccess` recipes (redirects, HTTPS, security headers, caching); requires Apache Conf | 1.4.0, July 2024 | No |
 | [Htaccess Tester](https://marketplace.visualstudio.com/items?itemName=kevinquillen.htaccess-tester) ([source](https://github.com/kevinquillen/htaccess-tester-vscode)) | Tests `RewriteRule`/`RewriteCond` against a URL offline, with per-rule traces and saved test cases; complements an editor extension | 1.1.0, December 2025 | No |

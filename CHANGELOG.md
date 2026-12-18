@@ -4,6 +4,12 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-17
+
+### Changed
+
+- Rename the Marketplace and Open VSX listing to "Apache Conf & .htaccess Language Support" and rewrite its description and keywords so the extension is easier to find when searching for Apache, httpd or .htaccess. The extension ID `gmm.gmm-apache-vscode` is unchanged.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added
@@ -54,7 +60,9 @@ All notable changes to this extension are documented here. The format follows [K
 - Formatter that only re-indents and never adds or removes lines.
 - Snippets for HTTP and HTTPS virtual hosts, HTTPS redirects, reverse proxies, directories and front-controller rewrites.
 
-[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.1.0...v0.2.0
