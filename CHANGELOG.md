@@ -4,6 +4,12 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-19
+
+### Fixed
+
+- `# region` / `# endregion` comment markers now fold. The language server returns them as region folding ranges next to the `<VirtualHost>`-style section ranges and comment runs. Markers nest, and unmatched markers are ignored.
+
 ## [0.3.1] - 2026-12-17
 
 ### Changed

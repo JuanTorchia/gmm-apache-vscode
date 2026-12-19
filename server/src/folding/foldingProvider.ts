@@ -2,7 +2,10 @@ import { FoldingRange, FoldingRangeKind } from 'vscode-languageserver-types';
 import { ApacheDocument } from '../parser/ast';
 import { walkDirectives } from '../parser/parser';
 
-/** Folds every multi-line section and every run of two or more comment lines. */
+const REGION_START = /^#\s*region\b/;
+const REGION_END = /^#\s*endregion\b/;
+
+/** Folds every multi-line section, every run of two or more comment lines and every `# region` / `# endregion` pair. */
 export function provideFoldingRanges(document: ApacheDocument): FoldingRange[] {
   const ranges: FoldingRange[] = [];
   for (const directive of walkDirectives(document.directives)) {
@@ -29,5 +32,16 @@ export function provideFoldingRanges(document: ApacheDocument): FoldingRange[] {
     previous = comment.range.end.line;
   }
   flush();
+
+  const openRegions: number[] = [];
+  for (const comment of document.comments) {
+    const line = comment.range.start.line;
+    if (REGION_START.test(comment.text)) {
+      openRegions.push(line);
+    } else if (REGION_END.test(comment.text)) {
+      const start = openRegions.pop();
+      if (start !== undefined) ranges.push({ startLine: start, endLine: line, kind: FoldingRangeKind.Region });
+    }
+  }
   return ranges;
 }

@@ -43,4 +43,26 @@ describe('folding', () => {
       { startLine: 8, endLine: 9, kind: FoldingRangeKind.Comment },
     ]);
   });
+
+  it('folds nested # region / # endregion markers next to sections', () => {
+    const text = [
+      '# region virtual hosts',
+      '<VirtualHost *:80>',
+      '    #region inner',
+      '    ServerName example.com',
+      '    # endregion',
+      '</VirtualHost>',
+      '#endregion',
+      '# endregion stray',
+      '# region unclosed',
+    ].join('\n');
+    expect(provideFoldingRanges(parseApache(text, 'u'))).toEqual(
+      expect.arrayContaining([
+        { startLine: 1, endLine: 4 },
+        { startLine: 2, endLine: 4, kind: FoldingRangeKind.Region },
+        { startLine: 0, endLine: 6, kind: FoldingRangeKind.Region },
+      ]),
+    );
+    expect(provideFoldingRanges(parseApache(text, 'u')).filter((r) => r.kind === FoldingRangeKind.Region)).toHaveLength(2);
+  });
 });
