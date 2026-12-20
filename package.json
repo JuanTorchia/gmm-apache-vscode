@@ -1,8 +1,8 @@
 {
   "name": "gmm-apache-vscode",
-  "displayName": "Apache Conf & .htaccess Language Support",
+  "displayName": "Apache Config",
   "description": "Apache httpd and .htaccess language support with a linter, formatter, autocompletion and hover docs, plus TLS checks and conversion to nginx or Caddy.",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "publisher": "gmm",
   "author": {
     "name": "Juan Torchia"
