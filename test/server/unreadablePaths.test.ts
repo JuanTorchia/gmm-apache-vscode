@@ -12,8 +12,8 @@ interface PublishDiagnosticsParams {
   diagnostics: { message: string }[];
 }
 
-// Root ignores file modes, so the scenario only exists for regular users.
-const describeAsUser = process.getuid?.() === 0 ? describe.skip : describe;
+// POSIX permissions only: root ignores file modes and Windows does not map chmod to ACLs.
+const describeAsUser = process.platform === 'win32' || process.getuid?.() === 0 ? describe.skip : describe;
 
 describeAsUser('paths the user cannot read', () => {
   let tmp: string;
