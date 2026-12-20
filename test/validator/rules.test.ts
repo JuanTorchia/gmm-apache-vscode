@@ -22,6 +22,16 @@ describe('directive checks', () => {
     expect(main('FooBar on', { unknownDirectives: false })).toEqual([]);
   });
 
+  it('accepts the pre-2.3.2 mod_fcgid names that Virtualmin still generates and hints the new name', () => {
+    const text = '<VirtualHost *:80>\n  FCGIWrapper /home/u/fcgi-bin/php8.2.fcgi .php\n  IPCCommTimeout 9999\n  MaxRequestsPerProcess 500\n  IdleTimeout 300\n  PHP_Fix_Pathinfo_Enable 1\n</VirtualHost>';
+    const found = main(text);
+    expect(found.map((d) => d.severity)).toEqual(Array(5).fill(DiagnosticSeverity.Hint));
+    expect(found[0]).toMatchObject({ code: 'fcgid-legacy-name' });
+    expect(found[0].message).toBe('FCGIWrapper is the old mod_fcgid name of FcgidWrapper. Both work; FcgidWrapper is the documented one.');
+    expect(found[1].message).toContain('FcgidIOTimeout');
+    expect(main(text, { ignoredDirectives: ['fcgiwrapper', 'ipccommtimeout', 'maxrequestsperprocess', 'idletimeout', 'php_fix_pathinfo_enable'] })).toEqual([]);
+  });
+
   it('reports directives outside their context', () => {
     const [d] = main('<VirtualHost *:80>\n  Listen 8080\n</VirtualHost>');
     expect(d).toMatchObject({ code: 'not-allowed-here', severity: DiagnosticSeverity.Error });

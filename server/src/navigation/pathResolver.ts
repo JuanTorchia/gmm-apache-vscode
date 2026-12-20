@@ -24,9 +24,18 @@ export interface FileSystem {
 }
 
 /* eslint-disable security/detect-non-literal-fs-filename -- probes only paths derived from the config, its directory and the workspace */
+/** Stats a path, or undefined when it is missing or unreadable (EACCES under /etc/ssl/private, ENOTDIR, ELOOP...). */
+function statIfAccessible(p: string): fs.Stats | undefined {
+  try {
+    return fs.statSync(p, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
+}
+
 export const nodeFileSystem: FileSystem = {
-  isFile: (p) => fs.statSync(p, { throwIfNoEntry: false })?.isFile() ?? false,
-  isDirectory: (p) => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false,
+  isFile: (p) => statIfAccessible(p)?.isFile() ?? false,
+  isDirectory: (p) => statIfAccessible(p)?.isDirectory() ?? false,
   list: (p) => {
     try {
       return fs.readdirSync(p);

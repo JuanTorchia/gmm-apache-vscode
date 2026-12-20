@@ -36,7 +36,55 @@ const THIRD_PARTY_PATTERNS: readonly RegExp[] = [
   /^(?:managerbalancername|enablemcpmreceive|createbalancers|usealias|lbstatusrecalctime|maxcontext|maxnode|maxhost|maxsessionid|serveradvertise|advertise\w*|allowdisplay|enableoptions)$/i, // mod_cluster
 ];
 
+/**
+ * Names mod_fcgid used before 2.3.2, still accepted as aliases and still generated
+ * by Virtualmin (https://httpd.apache.org/mod_fcgid/mod/mod_fcgid.html#upgrade).
+ * The FastCgi* ones are covered by the pattern above.
+ */
+const FCGID_LEGACY_NAMES: ReadonlyMap<string, string> = new Map(
+  [
+    ['BusyScanInterval', 'FcgidBusyScanInterval'],
+    ['BusyTimeout', 'FcgidBusyTimeout'],
+    ['DefaultInitEnv', 'FcgidInitialEnv'],
+    ['DefaultMaxClassProcessCount', 'FcgidMaxProcessesPerClass'],
+    ['DefaultMinClassProcessCount', 'FcgidMinProcessesPerClass'],
+    ['ErrorScanInterval', 'FcgidErrorScanInterval'],
+    ['FastCgiAccessChecker', 'FcgidAccessChecker'],
+    ['FastCgiAccessCheckerAuthoritative', 'FcgidAccessCheckerAuthoritative'],
+    ['FastCgiAuthenticator', 'FcgidAuthenticator'],
+    ['FastCgiAuthenticatorAuthoritative', 'FcgidAuthenticatorAuthoritative'],
+    ['FastCgiAuthorizer', 'FcgidAuthorizer'],
+    ['FastCgiAuthorizerAuthoritative', 'FcgidAuthorizerAuthoritative'],
+    ['FCGIWrapper', 'FcgidWrapper'],
+    ['IdleScanInterval', 'FcgidIdleScanInterval'],
+    ['IdleTimeout', 'FcgidIdleTimeout'],
+    ['IPCCommTimeout', 'FcgidIOTimeout'],
+    ['IPCConnectTimeout', 'FcgidConnectTimeout'],
+    ['MaxProcessCount', 'FcgidMaxProcesses'],
+    ['MaxRequestInMem', 'FcgidMaxRequestInMem'],
+    ['MaxRequestLen', 'FcgidMaxRequestLen'],
+    ['MaxRequestsPerProcess', 'FcgidMaxRequestsPerProcess'],
+    ['OutputBufferSize', 'FcgidOutputBufferSize'],
+    ['PassHeader', 'FcgidPassHeader'],
+    ['PHP_Fix_Pathinfo_Enable', 'FcgidFixPathinfo'],
+    ['ProcessLifeTime', 'FcgidProcessLifeTime'],
+    ['SharememPath', 'FcgidProcessTableFile'],
+    ['SocketPath', 'FcgidIPCDir'],
+    ['SpawnScore', 'FcgidSpawnScore'],
+    ['SpawnScoreUpLimit', 'FcgidSpawnScoreUpLimit'],
+    ['TerminationScore', 'FcgidTerminationScore'],
+    ['TimeScore', 'FcgidTimeScore'],
+    ['ZombieScanInterval', 'FcgidZombieScanInterval'],
+  ].map(([legacy, current]) => [legacy.toLowerCase(), current])
+);
+
+/** The current mod_fcgid name for a pre-2.3.2 alias, e.g. `FcgidWrapper` for `FCGIWrapper`. */
+export function fcgidCurrentName(name: string): string | undefined {
+  return FCGID_LEGACY_NAMES.get(name.toLowerCase());
+}
+
 export function isThirdPartyDirective(name: string): boolean {
+  if (FCGID_LEGACY_NAMES.has(name.toLowerCase())) return true;
   return THIRD_PARTY_PATTERNS.some((pattern) => pattern.test(name));
 }
 
