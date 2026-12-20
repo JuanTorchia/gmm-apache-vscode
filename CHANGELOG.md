@@ -4,6 +4,13 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-20
+
+### Fixed
+
+- The language server no longer exits when a config references a path the user cannot read, such as the `SSLCertificateKeyFile /etc/ssl/private/ssl-cert-snakeoil.key` in Debian's `default-ssl.conf` or a file under `/etc/letsencrypt/live` when editing over Remote-SSH. Unreadable paths are treated as not found, so diagnostics keep coming for every open file.
+- The pre-2.3.2 mod_fcgid directive names that Virtualmin still generates (`FCGIWrapper`, `IPCCommTimeout`, `MaxRequestsPerProcess` and the rest of the mod_fcgid upgrade table) are no longer reported as unknown. A hint names the current `Fcgid*` directive.
+
 ## [0.3.3] - 2026-12-20
 
 ### Changed

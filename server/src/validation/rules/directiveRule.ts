@@ -3,7 +3,7 @@ import { Arity, DirectiveInfo } from '../../catalog/catalog';
 import { allowedInContext, DirectiveContext } from '../../catalog/context';
 import { Directive } from '../../parser/ast';
 import { walkDirectives } from '../../parser/parser';
-import { isInsideThirdPartyIfModule, isThirdPartyDirective } from '../thirdParty';
+import { fcgidCurrentName, isInsideThirdPartyIfModule, isThirdPartyDirective } from '../thirdParty';
 import { Codes, diagnostic, Rule, RuleContext } from './shared';
 
 /** Directives that `core` only accepts in a `<Directory>` written without a regular expression. */
@@ -32,8 +32,17 @@ function checkDirective(context: RuleContext, directive: Directive, where: Direc
   const entries = catalog.get(directive.name);
 
   if (entries.length === 0) {
-    if (!options.unknownDirectives || isThirdPartyDirective(directive.name)) return undefined;
     if (options.ignoredDirectives.some((name) => name.toLowerCase() === directive.key)) return undefined;
+    const fcgidName = fcgidCurrentName(directive.name);
+    if (fcgidName) {
+      return diagnostic(
+        range,
+        `${directive.name} is the old mod_fcgid name of ${fcgidName}. Both work; ${fcgidName} is the documented one.`,
+        Codes.fcgidLegacyName,
+        DiagnosticSeverity.Hint
+      );
+    }
+    if (!options.unknownDirectives || isThirdPartyDirective(directive.name)) return undefined;
     if (isInsideThirdPartyIfModule(directive, catalog)) return undefined;
     return diagnostic(
       range,

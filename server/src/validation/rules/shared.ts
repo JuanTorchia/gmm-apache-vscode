@@ -61,6 +61,7 @@ export type Rule = (context: RuleContext) => Diagnostic[];
 export const Codes = {
   syntax: 'syntax',
   unknownDirective: 'unknown-directive',
+  fcgidLegacyName: 'fcgid-legacy-name',
   notAllowedHere: 'not-allowed-here',
   overrideNotAllowed: 'override-not-allowed',
   argumentCount: 'argument-count',
