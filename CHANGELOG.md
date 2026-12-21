@@ -4,6 +4,14 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+### Changed
+
+- Document the public quality evidence and stable release policy: changes accumulate on `main`, releases are limited to Mondays and at most one per week, CI, CodeQL, tests, the real-world Apache corpus, and upstream drift checks must pass, and only a disclosed CVE or critical crash may bypass the cadence. No pre-release channel is configured.
+
+### Security
+
+- Update transitive `parse5` and `semver` resolutions to versions that address current npm audit advisories.
+
 ## [0.3.5] - 2026-12-21
 
 ### Fixed
@@ -89,7 +97,9 @@ All notable changes to this extension are documented here. The format follows [K
 - Formatter that only re-indents and never adds or removes lines.
 - Snippets for HTTP and HTTPS virtual hosts, HTTPS redirects, reverse proxies, directories and front-controller rewrites.
 
-[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.4...v0.3.5
+[0.3.4]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.0...v0.3.1
