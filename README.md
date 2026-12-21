@@ -26,6 +26,12 @@ Open source on GitHub. If it helps you, [a star](https://github.com/JuanTorchia/
 
 Requires VS Code **1.110.0 or newer** and supports Apache httpd **2.4** configuration. A JetBrains edition is intentionally not published while that product decision remains open.
 
+## Quality evidence and release cadence
+
+Changes accumulate on [`main`](https://github.com/JuanTorchia/gmm-apache-vscode/commits/main) and in the [Unreleased changelog](CHANGELOG.md#unreleased) without publishing a version for every merge. Stable releases are limited to at most one per week, on Mondays. Before a stable tag is created, the candidate commit must have successful [CI](https://github.com/JuanTorchia/gmm-apache-vscode/actions/workflows/ci.yml) and [CodeQL](https://github.com/JuanTorchia/gmm-apache-vscode/actions/workflows/codeql.yml) results, a passing [test suite and real-world Apache corpus](docs/development.md#checks), a passing [Docker corpus check](docs/development.md#test-fixtures), and a successful manual [Directive catalog drift](https://github.com/JuanTorchia/gmm-apache-vscode/actions/workflows/catalog-drift.yml) run.
+
+Only a fix for a disclosed CVE or a critical crash that prevents normal use may bypass that cadence, and the exception must be recorded in the changelog and release notes. A pre-release channel is not configured. See the [release policy](docs/release.md), [test commands](docs/development.md#checks), [releases](https://github.com/JuanTorchia/gmm-apache-vscode/releases), [contribution guide](CONTRIBUTING.md), and [security policy](SECURITY.md) for the records and procedures.
+
 ## Feature guide and examples
 
 | Feature | Try it in | Expected result |
@@ -52,7 +58,7 @@ Other Apache httpd config extensions on the VS Code Marketplace, as of December 
 | [Apache Conf](https://marketplace.visualstudio.com/items?itemName=mrmlnc.vscode-apache) ([source](https://github.com/mrmlnc/vscode-apache)) | Syntax highlighting for `.conf`, `.htaccess`, `.htgroups` and `.htpasswd` files, ported from ApacheConf.tmLanguage; the most installed Apache config extension | 1.2.0, January 2019 | Yes |
 | [Apache Conf Snippets](https://marketplace.visualstudio.com/items?itemName=eiminsasete.apacheconf-snippets) ([source](https://github.com/hrdtbs/vscode-apacheconf-snippets)) | Snippets for common `.htaccess` recipes (redirects, HTTPS, security headers, caching); requires Apache Conf | 1.4.0, July 2024 | No |
 | [Htaccess Tester](https://marketplace.visualstudio.com/items?itemName=kevinquillen.htaccess-tester) ([source](https://github.com/kevinquillen/htaccess-tester-vscode)) | Tests `RewriteRule`/`RewriteCond` against a URL offline, with per-rule traces and saved test cases; complements an editor extension | 1.1.0, December 2025 | No |
-| [Apache Extension Pack](https://marketplace.visualstudio.com/items?itemName=mpty.pack-apache) | Installs Apache Conf and Apache Conf Snippets together | 0.1.1, July 2020 | No |
+| Apache Extension Pack | Installs Apache Conf and Apache Conf Snippets together | 0.1.1, July 2020 | No |
 
 Apache Conf and Apache Conf Snippets are the right choice if you only want highlighting or snippets; Htaccess Tester answers "where does this URL go?", which this extension does not, and the two can be installed together.
 

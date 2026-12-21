@@ -14,7 +14,7 @@ Security fixes are prioritized for the latest published extension version and th
 
 Please do not open public issues for security vulnerabilities.
 
-Report security concerns through GitHub private vulnerability reporting when available, or contact the maintainer through the GitHub profile linked in `package.json`.
+Report security concerns through [GitHub private vulnerability reporting](https://github.com/JuanTorchia/gmm-apache-vscode/security/advisories/new). If that form is unavailable, contact the maintainer through the GitHub profile linked in `package.json`.
 
 Include:
 
