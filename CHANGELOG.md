@@ -11,6 +11,9 @@ All notable changes to this extension are documented here. The format follows [K
 - Redirects to nginx with `%{REQUEST_URI}` send the query once, using `return` where possible, and `%1` in a target becomes a named capture of its `RewriteCond` instead of an unrelated `$1`. A `%N` without a matching group is left as a `TODO`.
 - Converted redirects keep the request query as Apache does, a 303, 307 or 308 `RewriteRule` only applies to paths that match its pattern, and an absolute target without the `R` flag redirects in Caddy.
 - `ProxyPass /api/ http://backend/` removes the prefix in Caddy with `handle_path`. A target with its own path gets a `TODO`.
+- Wildcards in `<Files "*.sql">` and `<Files ".ht*">` keep matching after conversion. nginx took `*` literally and served the denied files, and Caddy missed them in subdirectories.
+- `ProxyPass /app http://backend` without a trailing slash maps `/app` and `/app/...` and removes the prefix in nginx and Caddy, without catching `/application`. A converted Caddy site with a `ProxyPass` still serves its other files.
+- `RewriteCond %{REQUEST_URI}` is tested in nginx against the path alone, so a request with a query no longer changes the result.
 - Regexes with lookaround, backreferences or other syntax RE2 rejects become a `TODO` for Caddy instead of a Caddyfile that does not load.
 - **Format Document** leaves files that are not Apache configs alone, such as nginx, Dovecot, supervisor or Logstash files, as diagnostics already did.
 

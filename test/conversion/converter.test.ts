@@ -99,6 +99,32 @@ UnknownDirective keep-me
     expect(convertHost(body, CONVERT_TO_CADDY)).toContain('path_regexp apache_path_1 `^/private/\\d+$`');
   });
 
+  it.each([
+    ['*.sql', '/[^/]*\\.sql$'],
+    ['.ht*', '/\\.ht[^/]*$'],
+    ['a?[!b-d].txt', '/a[^/][^b-d]\\.txt$'],
+  ])('converts the wildcards of <Files "%s">', (glob, regex) => {
+    const body = `<Files "${glob}">\n  Require all denied\n</Files>`;
+    expect(convertHost(body, CONVERT_TO_NGINX)).toContain(`location ~ "${regex.replaceAll('\\', '\\\\')}" {`);
+    expect(convertHost(body, CONVERT_TO_CADDY)).toContain(`path_regexp apache_path_1 \`${regex}\``);
+  });
+
+  it('tests %{REQUEST_URI} conditions against the path without the query in nginx', () => {
+    expect(convertHost('  RewriteCond %{REQUEST_URI} ^/a$\n  RewriteRule ^ https://b.test/ [R=301,L]', CONVERT_TO_NGINX)).toContain('if ($uri !~ "^/a$")');
+  });
+
+  it('maps a ProxyPass path without a trailing slash to that path and the ones below it', () => {
+    const nginx = convertHost('  ProxyPass /app http://127.0.0.1:1\n  ProxyPass /v2 http://127.0.0.1:1/base', CONVERT_TO_NGINX).replace(/ +proxy_set_header.*\n/g, '');
+    expect(nginx).toMatch(/location \^~ \/app\/ \{\s+proxy_pass http:\/\/127\.0\.0\.1:1\/;/);
+    expect(nginx).toMatch(/location = \/app \{\s+proxy_pass http:\/\/127\.0\.0\.1:1\/;/);
+    expect(nginx).toMatch(/location \^~ \/v2\/ \{\s+proxy_pass http:\/\/127\.0\.0\.1:1\/base\/;/);
+    expect(nginx).toMatch(/location = \/v2 \{\s+proxy_pass http:\/\/127\.0\.0\.1:1\/base;/);
+    const caddy = convertHost('  ProxyPass /app http://127.0.0.1:1', CONVERT_TO_CADDY);
+    expect(caddy).toContain('handle_path /app/* {');
+    expect(caddy).toContain('handle_path /app {');
+    expect(caddy).toContain('  file_server\n');
+  });
+
   describe('redirects to nginx', () => {
     it('sends %{REQUEST_URI} once with return', () => {
       const nginx = convertHost('  RewriteCond %{HTTPS} off\n  RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]', CONVERT_TO_NGINX);
@@ -129,9 +155,9 @@ UnknownDirective keep-me
       expect(nginx).toContain('return 301 https://${apache_rewrite_1_1_cond_1}new.test$request_uri;');
     });
 
-    it('leaves a TODO for %1 captured from %{REQUEST_URI}, which nginx matches with the query', () => {
+    it('leaves a TODO for %1 captured from %{REQUEST_URI}, which nginx would send decoded', () => {
       const nginx = convertHost('  RewriteCond %{REQUEST_URI} ^/a/(.*)$\n  RewriteRule ^ https://b.test/%1 [L,R=301]', CONVERT_TO_NGINX);
-      expect(nginx).toContain('TODO (%N captures from %{REQUEST_URI} would include the query in nginx): RewriteRule');
+      expect(nginx).toContain('TODO (%N captures from %{REQUEST_URI} would be sent decoded by nginx): RewriteRule');
       expect(withoutComments(nginx)).not.toContain('b.test');
     });
 

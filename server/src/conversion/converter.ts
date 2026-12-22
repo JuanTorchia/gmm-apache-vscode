@@ -164,7 +164,7 @@ function caddySite(unit: ConversionUnit, text: string, htaccess: boolean, index:
     if (directive) todo(context, directive, 'Caddy needs both certificate and key paths');
   }
   emitScope(unit.directives, context, 'caddy', body, unusedPrelude, '  ');
-  if (!hasProxy(unit.directives)) body.push('  file_server');
+  body.push('  file_server');
   addUnmappedTodos(unit, context);
   appendTodos(body, context, '  ');
   const addresses = caddyAddresses(metadata, htaccess, index);
@@ -442,10 +442,10 @@ function emitRewrite(
   const capturing = capturingCondition(conditions);
   const references = conditionReferences(replacement);
   const missingGroup = references.some((group) => !capturing || nameGroup(capturing.args[1].value, group, 'n') === undefined);
-  const capturesQuery = target === 'nginx' && references.length > 0 && capturing?.args[0].value.toUpperCase() === '%{REQUEST_URI}';
-  if (missingGroup || capturesQuery) {
+  const capturesPath = target === 'nginx' && references.length > 0 && capturing?.args[0].value.toUpperCase() === '%{REQUEST_URI}';
+  if (missingGroup || capturesPath) {
     conditions.forEach((condition) => todo(context, condition, 'condition belongs to a rewrite rule that was not converted'));
-    todo(context, rule, missingGroup ? '%N has no matching RewriteCond group' : '%N captures from %{REQUEST_URI} would include the query in nginx');
+    todo(context, rule, missingGroup ? '%N has no matching RewriteCond group' : '%N captures from %{REQUEST_URI} would be sent decoded by nginx');
     return;
   }
   context.mapped.add(rule);
@@ -628,7 +628,7 @@ function nginxInverseCondition(condition: Directive, names: readonly (readonly [
     const wantsHttps = !['off', '!=on', '=off'].includes(test.toLowerCase());
     return wantsHttps ? '$scheme != https' : '$scheme = https';
   }
-  const variable = subject === '%{HTTP_HOST}' ? '$host' : subject === '%{REQUEST_URI}' ? '$request_uri' : undefined;
+  const variable = subject === '%{HTTP_HOST}' ? '$host' : subject === '%{REQUEST_URI}' ? '$uri' : undefined;
   if (!variable) return undefined;
   const negated = test.startsWith('!');
   const exact = /^!?=/.test(test);
@@ -808,34 +808,52 @@ function emitProxyPass(directive: Directive, context: Context, target: Target, o
   const destination = directive.args[1]?.value;
   if (!source || !destination || !/^https?:\/\//i.test(destination)) return;
   context.mapped.add(directive);
+  const path = /^https?:\/\/[^/]*(\/.*)?$/i.exec(destination)?.[1];
+  // Without a trailing slash Apache maps the path itself and everything below it, but not longer names.
+  const exact = source.endsWith('/') ? undefined : source;
   if (target === 'nginx') {
-    output.push(`${indent}location ${source === '/' ? '/' : `^~ ${quoteNginx(source)}`} {`);
-    output.push(`${indent}  proxy_set_header Host $host;`);
-    output.push(`${indent}  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`);
-    output.push(`${indent}  proxy_set_header X-Forwarded-Proto $scheme;`);
-    output.push(`${indent}  proxy_pass ${quoteNginx(destination)};`);
-    output.push(`${indent}}`);
+    const routes = exact === undefined
+      ? [[source === '/' ? '/' : `^~ ${quoteNginx(source)}`, destination]]
+      : [[`^~ ${quoteNginx(`${source}/`)}`, `${destination}/`], [`= ${quoteNginx(exact)}`, path ? destination : `${destination}/`]];
+    for (const [matcher, upstream] of routes) {
+      output.push(`${indent}location ${matcher} {`);
+      output.push(`${indent}  proxy_set_header Host $host;`);
+      output.push(`${indent}  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`);
+      output.push(`${indent}  proxy_set_header X-Forwarded-Proto $scheme;`);
+      output.push(`${indent}  proxy_pass ${quoteNginx(upstream)};`);
+      output.push(`${indent}}`);
+    }
   } else {
-    const matcher = source === '/' ? '' : ` ${quoteCaddy(source.endsWith('/') ? `${source}*` : `${source}/*`)}`;
-    const path = /^https?:\/\/[^/]*(\/.*)?$/i.exec(destination)?.[1];
     if (path && path !== '/') todo(context, directive, `verify ProxyPass URI replacement (${path})`);
-    output.push(`${indent}${source === '/' ? 'handle' : 'handle_path'}${matcher} {`);
-    output.push(`${indent}  reverse_proxy ${quoteCaddy(caddyUpstream(destination))}`);
-    output.push(`${indent}}`);
+    const routes = source === '/' ? ['handle'] : exact === undefined
+      ? [`handle_path ${quoteCaddy(`${source}*`)}`]
+      : [`handle_path ${quoteCaddy(`${source}/*`)}`, `handle_path ${quoteCaddy(exact)}`];
+    for (const route of routes) {
+      output.push(`${indent}${route} {`);
+      output.push(`${indent}  reverse_proxy ${quoteCaddy(caddyUpstream(destination))}`);
+      output.push(`${indent}}`);
+    }
   }
 }
 
-function hasProxy(directives: readonly Directive[]): boolean {
-  return [...walkDirectives(directives)].some((directive) => directive.key === 'proxypass');
-}
-
-/** The URL-path regex of a `*Match` or `~` section, or undefined for a literal section. */
+/** The URL-path regex of a `*Match`, `~` or wildcard <Files> section, or undefined for a literal section. */
 function sectionRegex(section: Directive): string | undefined {
   const tilde = section.args[0]?.value === '~';
-  if (!tilde && !section.key.endsWith('match')) return undefined;
+  if (!tilde && !section.key.endsWith('match')) {
+    const name = section.args[0]?.value ?? '';
+    return section.key === 'files' && /[*?]/.test(name) ? `/${globRegex(name)}$` : undefined;
+  }
   const pattern = section.args[tilde ? 1 : 0]?.value ?? '.*';
   // <Files> patterns match the file name alone, which starts after a slash in the URL path.
   return section.key.startsWith('files') ? pattern.replace(PATTERN_TOKEN, (token) => token === '^' ? '/' : token) : pattern;
+}
+
+function globRegex(glob: string): string {
+  return glob.replace(/\[([!^]?)([^\]]+)\]|[^]/g, (token, negation: string | undefined, characters: string | undefined) => {
+    if (characters) return `[${negation ? '^' : ''}${characters}]`;
+    if (token === '*') return '[^/]*';
+    return token === '?' ? '[^/]' : escapeRegex(token);
+  });
 }
 
 function nginxSectionMatcher(section: Directive): string {
