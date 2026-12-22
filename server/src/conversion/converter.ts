@@ -1,6 +1,7 @@
 import { Position } from 'vscode-languageserver-types';
 import { ApacheDocument, Directive } from '../parser/ast';
 import { directiveAt, walkDirectives } from '../parser/parser';
+import { isRe2Compatible } from './re2';
 
 // LSP command IDs intentionally differ from the VS Code UI command IDs.
 export const CONVERT_TO_NGINX = 'apache.convertDocumentToNginx';
@@ -65,6 +66,12 @@ interface NginxConversion {
 }
 
 type Target = 'nginx' | 'caddy';
+
+const RE2_REASON = 'regex uses lookaround, backreferences or other syntax RE2 does not support';
+/** The request query with its leading `?`, or nothing when there is no query. */
+const CADDY_QUERY = '{http.request.uri.prefixed_query}';
+/** An escape, a bracket expression, a capturing group opener or a `^` anchor. */
+const PATTERN_TOKEN = /\\[^]|\[\^?\]?(?:\\[^]|\[:\w+:\]|[^\]\\])*\]|\((?!\?)|\(\?P?<(?![=!])|\^/g;
 
 /** Convert the .htaccess document, the VirtualHost under the cursor, or every VirtualHost in the file. */
 export function convertApache(
@@ -263,6 +270,11 @@ function emitSection(
   if (['files', 'filesmatch', 'location', 'locationmatch'].includes(section.key)) {
     context.mapped.add(section);
     context.sectionIndex += 1;
+    const pattern = sectionRegex(section);
+    if (target === 'caddy' && pattern !== undefined && !isRe2Compatible(pattern)) {
+      todo(context, section, RE2_REASON);
+      return;
+    }
     const name = `apache_path_${context.sectionIndex}`;
     if (target === 'nginx') {
       const matcher = nginxSectionMatcher(section);
@@ -361,19 +373,25 @@ function emitRedirect(directive: Directive, context: Context, target: Target, ou
   }
   if (args.length < 2) return;
   const [source, destination] = args;
+  if (target === 'caddy' && regex && !isRe2Compatible(source)) {
+    todo(context, directive, RE2_REASON);
+    return;
+  }
   context.mapped.add(directive);
+  // Apache appends the request query unless the target has its own.
+  const keepsQuery = !destination.includes('?');
   if (target === 'nginx') {
     const pattern = regex ? source : `^${escapeRegex(source)}(.*)$`;
     const targetValue = regex ? nginxReplacement(destination) : `${nginxReplacement(destination)}$1`;
     output.push(`${indent}location ~ ${quoteNginx(pattern)} {`);
-    output.push(`${indent}  return ${status} ${quoteNginx(targetValue)};`);
+    output.push(`${indent}  return ${status} ${quoteNginx(`${targetValue}${keepsQuery ? '$is_args$args' : ''}`)};`);
     output.push(`${indent}}`);
   } else {
     context.ruleIndex += 1;
     const name = `redirect_${context.unitIndex + 1}_${context.ruleIndex}`;
     const pattern = regex ? apachePathRegex(source, context.htaccess) : `^${escapeRegex(source)}(.*)$`;
     output.push(`${indent}@${name} path_regexp ${name} ${quoteCaddy(pattern)}`);
-    output.push(`${indent}redir @${name} ${quoteCaddy(regex ? caddyReplacement(destination, name) : `${caddyVariables(destination)}{re.${name}.1}`)} ${status}`);
+    output.push(`${indent}redir @${name} ${quoteCaddy(`${regex ? caddyReplacement(destination, name) : `${caddyVariables(destination)}{re.${name}.1}`}${keepsQuery ? CADDY_QUERY : ''}`)} ${status}`);
   }
 }
 
@@ -416,6 +434,20 @@ function emitRewrite(
     todo(context, rule, 'environment-only or no-op rewrite is not portable');
     return;
   }
+  if (target === 'caddy' && [rule.args[0], ...conditions.map((condition) => condition.args[1])].some((pattern) => !isRe2Compatible(pattern.value))) {
+    conditions.forEach((condition) => todo(context, condition, 'condition belongs to a rewrite rule that was not converted'));
+    todo(context, rule, RE2_REASON);
+    return;
+  }
+  const capturing = capturingCondition(conditions);
+  const references = conditionReferences(replacement);
+  const missingGroup = references.some((group) => !capturing || nameGroup(capturing.args[1].value, group, 'n') === undefined);
+  const capturesQuery = target === 'nginx' && references.length > 0 && capturing?.args[0].value.toUpperCase() === '%{REQUEST_URI}';
+  if (missingGroup || capturesQuery) {
+    conditions.forEach((condition) => todo(context, condition, 'condition belongs to a rewrite rule that was not converted'));
+    todo(context, rule, missingGroup ? '%N has no matching RewriteCond group' : '%N captures from %{REQUEST_URI} would include the query in nginx');
+    return;
+  }
   context.mapped.add(rule);
   conditions.forEach((condition) => context.mapped.add(condition));
   if (isFrontController(rule, conditions, flags)) {
@@ -438,9 +470,12 @@ function emitNginxRewrite(
   context: Context
 ): void {
   const variable = `$apache_${id}`;
+  const raw = rule.args[1].value;
+  const capturing = capturingCondition(conditions);
   output.push(`${indent}set ${variable} 1;`);
   for (const condition of conditions) {
-    const inverse = nginxInverseCondition(condition);
+    const names = condition === capturing ? conditionReferences(raw).map((group) => [group, `apache_${id}_cond_${group}`] as const) : [];
+    const inverse = nginxInverseCondition(condition, names);
     if (!inverse) {
       todo(context, condition, 'condition needs manual review');
       continue;
@@ -449,16 +484,66 @@ function emitNginxRewrite(
   }
   let pattern = apachePathRegex(rule.args[0].value, context.htaccess);
   if (flags.noCase) pattern = `(?i)${pattern}`;
-  const replacement = nginxReplacement(rule.args[1].value);
-  const action = flags.redirect === 301 ? 'permanent' : flags.redirect === 302 || flags.redirect === undefined && !flags.last ? 'redirect' : 'last';
-  if (flags.redirect && ![301, 302].includes(flags.redirect)) {
-    output.push(`${indent}if (${variable} = 1) { return ${flags.redirect} ${quoteNginx(replacement)}; }`);
-    if (/\$\d/.test(replacement)) todo(context, rule, 'verify regex back-references in the non-301/302 redirect');
+  const redirect = rewriteRedirect(rule, flags);
+  const named = raw.replace(/%([0-9])(?=(\w?))/g, (_, group: string, next: string) =>
+    next ? `\${apache_${id}_cond_${group}}` : `$apache_${id}_cond_${group}`);
+  // `$request_uri` already carries the query, and `rewrite` would append it again.
+  const sendsRequestUri = redirect !== undefined && /^[^?$]*%\{REQUEST_URI}$/i.test(raw);
+  if (sendsRequestUri || (redirect !== undefined && ![301, 302].includes(redirect))) {
+    if (!matchesEveryPath(rule.args[0].value)) output.push(`${indent}if ($uri !~ ${quoteNginx(pattern)}) { set ${variable} 0; }`);
+    const query = sendsRequestUri || raw.includes('?') ? '' : '$is_args$args';
+    const requestUri = sendsRequestUri ? '$request_uri' : nginxRequestPath(raw, id, output, indent);
+    output.push(`${indent}if (${variable} = 1) { return ${redirect} ${quoteNginx(`${nginxReplacement(named, requestUri)}${query}`)}; }`);
+    if (/\$\d/.test(raw)) todo(context, rule, 'verify regex back-references in the non-301/302 redirect');
   } else {
-    output.push(`${indent}if (${variable} = 1) { rewrite ${quoteNginx(pattern)} ${quoteNginx(replacement)} ${action}; }`);
+    const requestUri = redirect === undefined ? '$uri' : nginxRequestPath(raw, id, output, indent);
+    // Apache replaces the query when the target has one; a trailing `?` stops nginx from appending the original.
+    const suffix = redirect !== undefined && raw.includes('?') && !raw.endsWith('?') && !flags.queryStringAppend ? '?' : '';
+    const action = redirect === 301 ? 'permanent' : redirect === 302 || !flags.last ? 'redirect' : 'last';
+    output.push(`${indent}if (${variable} = 1) { rewrite ${quoteNginx(pattern)} ${quoteNginx(`${nginxReplacement(named, requestUri)}${suffix}`)} ${action}; }`);
   }
   if (flags.queryStringAppend) output.push(`${indent}# QSA: nginx preserves and appends the original query string by default.`);
   if (flags.noEscape) todo(context, rule, 'NE has no exact nginx rewrite equivalent; verify redirect escaping');
+}
+
+/** The still-encoded request path without its query, captured only when the target uses it. */
+function nginxRequestPath(replacement: string, id: string, output: string[], indent: string): string {
+  const name = `apache_${id}_path`;
+  if (/%\{REQUEST_URI}/i.test(replacement)) output.push(`${indent}if ($request_uri ~ "^(?<${name}>[^?]*)") { }`);
+  return `$${name}`;
+}
+
+/** Apache redirects to an absolute URL even without the R flag. */
+function rewriteRedirect(rule: Directive, flags: RewriteFlags): number | undefined {
+  return flags.redirect ?? (/^https?:\/\//i.test(rule.args[1].value) ? 302 : undefined);
+}
+
+function matchesEveryPath(pattern: string): boolean {
+  return isTrivialRewritePattern(pattern) || ['(.*)', '^(.*)$', '^(.*)'].includes(pattern);
+}
+
+function conditionReferences(replacement: string): number[] {
+  return [...new Set([...replacement.matchAll(/%([0-9])/g)].map((match) => Number(match[1])))];
+}
+
+/** The condition %N refers to: the last one that matches a regex. Negated, file and string tests capture nothing. */
+function capturingCondition(conditions: readonly Directive[]): Directive | undefined {
+  return conditions.filter((condition) => !/^(?:!|=|-[fd]$)/.test(condition.args[1].value)).at(-1);
+}
+
+/** Turn capturing group `group` (0 is the whole match) into a named one, or return undefined when there is no such unnamed group. */
+function nameGroup(pattern: string, group: number, name: string): string | undefined {
+  if (group === 0) return `(?<${name}>${pattern})`;
+  let count = 0;
+  let found = false;
+  const result = pattern.replace(PATTERN_TOKEN, (token) => {
+    if (!token.startsWith('(')) return token;
+    count += 1;
+    if (count !== group || token !== '(') return token;
+    found = true;
+    return `(?<${name}>`;
+  });
+  return found ? result : undefined;
 }
 
 function emitCaddyRewrite(
@@ -483,12 +568,11 @@ function emitCaddyRewrite(
     output.push(...caddyCondition(condition, id, index, indent));
   });
   output.push(`${indent}}`);
-  const capture = [...conditions]
-    .map((condition, index) => ({ condition, index }))
-    .reverse()
-    .find(({ condition }) => ['%{HTTP_HOST}', '%{REQUEST_URI}'].includes(condition.args[0]?.value.toUpperCase()))?.index;
-  const replacement = caddyReplacement(rule.args[1].value, id, capture === undefined ? undefined : `${id}_condition_${capture}`);
-  if (flags.redirect) output.push(`${indent}redir @${id} ${quoteCaddy(replacement)} ${flags.redirect}`);
+  const capture = conditions.indexOf(capturingCondition(conditions)!);
+  const replacement = caddyReplacement(rule.args[1].value, id, `${id}_condition_${capture}`);
+  const redirect = rewriteRedirect(rule, flags);
+  const query = /\?|%\{REQUEST_URI}/i.test(rule.args[1].value) ? '' : CADDY_QUERY;
+  if (redirect) output.push(`${indent}redir @${id} ${quoteCaddy(`${replacement}${query}`)} ${redirect}`);
   else output.push(`${indent}rewrite @${id} ${quoteCaddy(replacement)}`);
   if (flags.queryStringAppend) output.push(`${indent}# QSA: Caddy keeps the request query unless the replacement supplies one.`);
   if (flags.noEscape) todo(context, rule, 'NE has no exact Caddy redirect equivalent; verify redirect escaping');
@@ -528,7 +612,7 @@ function isCommonCondition(condition: Directive): boolean {
   return ['%{HTTP_HOST}', '%{HTTPS}', '%{REQUEST_URI}'].includes(subject);
 }
 
-function nginxInverseCondition(condition: Directive): string | undefined {
+function nginxInverseCondition(condition: Directive, names: readonly (readonly [number, string])[]): string | undefined {
   const [subjectToken, testToken, flagToken] = condition.args;
   if (!subjectToken || !testToken) return undefined;
   const subject = subjectToken.value.toUpperCase();
@@ -549,7 +633,9 @@ function nginxInverseCondition(condition: Directive): string | undefined {
   const negated = test.startsWith('!');
   const exact = /^!?=/.test(test);
   const patternValue = test.replace(/^!/, '').replace(/^=/, '');
-  const pattern = exact ? `^${escapeRegex(patternValue)}$` : patternValue;
+  const pattern = exact
+    ? `^${escapeRegex(patternValue)}$`
+    : names.reduce((value, [group, name]) => nameGroup(value, group, name) ?? value, patternValue);
   const operator = negated ? (noCase ? '~*' : '~') : (noCase ? '!~*' : '!~');
   return `${variable} ${operator} ${quoteNginx(pattern)}`;
 }
@@ -731,7 +817,9 @@ function emitProxyPass(directive: Directive, context: Context, target: Target, o
     output.push(`${indent}}`);
   } else {
     const matcher = source === '/' ? '' : ` ${quoteCaddy(source.endsWith('/') ? `${source}*` : `${source}/*`)}`;
-    output.push(`${indent}handle${matcher} {`);
+    const path = /^https?:\/\/[^/]*(\/.*)?$/i.exec(destination)?.[1];
+    if (path && path !== '/') todo(context, directive, `verify ProxyPass URI replacement (${path})`);
+    output.push(`${indent}${source === '/' ? 'handle' : 'handle_path'}${matcher} {`);
     output.push(`${indent}  reverse_proxy ${quoteCaddy(caddyUpstream(destination))}`);
     output.push(`${indent}}`);
   }
@@ -741,16 +829,27 @@ function hasProxy(directives: readonly Directive[]): boolean {
   return [...walkDirectives(directives)].some((directive) => directive.key === 'proxypass');
 }
 
+/** The URL-path regex of a `*Match` or `~` section, or undefined for a literal section. */
+function sectionRegex(section: Directive): string | undefined {
+  const tilde = section.args[0]?.value === '~';
+  if (!tilde && !section.key.endsWith('match')) return undefined;
+  const pattern = section.args[tilde ? 1 : 0]?.value ?? '.*';
+  // <Files> patterns match the file name alone, which starts after a slash in the URL path.
+  return section.key.startsWith('files') ? pattern.replace(PATTERN_TOKEN, (token) => token === '^' ? '/' : token) : pattern;
+}
+
 function nginxSectionMatcher(section: Directive): string {
+  const regex = sectionRegex(section);
+  if (regex !== undefined) return `~ ${quoteNginx(regex)}`;
   const value = section.args[0]?.value ?? '.*';
-  if (section.key.endsWith('match')) return `~ ${quoteNginx(value)}`;
   if (section.key.startsWith('location')) return value === '/' ? '/' : `^~ ${quoteNginx(value)}`;
   return `~ ${quoteNginx(`/${escapeRegex(value)}$`)}`;
 }
 
 function caddySectionMatcher(section: Directive, name: string): { definition: string } {
+  const regex = sectionRegex(section);
+  if (regex !== undefined) return { definition: `@${name} path_regexp ${name} ${quoteCaddy(regex)}` };
   const value = section.args[0]?.value ?? '.*';
-  if (section.key.endsWith('match')) return { definition: `@${name} path_regexp ${name} ${quoteCaddy(value)}` };
   if (section.key.startsWith('location')) return { definition: `@${name} path ${quoteCaddy(value === '/' ? '/*' : `${value}*`)}` };
   return { definition: `@${name} path ${quoteCaddy(`*/${value}`)}` };
 }
@@ -792,17 +891,16 @@ function apachePathRegex(pattern: string, htaccess: boolean): string {
   return pattern.startsWith('/') ? pattern : `/${pattern}`;
 }
 
-function nginxReplacement(value: string): string {
+function nginxReplacement(value: string, requestUri = '$request_uri'): string {
   let result = value
     .replace(/%\{HTTP_HOST}/gi, '$host')
-    .replace(/%\{REQUEST_URI}/gi, '$request_uri')
-    .replace(/%\{QUERY_STRING}/gi, '$args')
-    .replace(/%([0-9])/g, '$$$1');
+    .replace(/%\{REQUEST_URI}/gi, () => requestUri)
+    .replace(/%\{QUERY_STRING}/gi, '$args');
   if (!/^(?:https?:|\/|\$)/i.test(result)) result = `/${result}`;
   return result;
 }
 
-function caddyReplacement(value: string, regexName: string, conditionName = `${regexName}_condition_0`): string {
+function caddyReplacement(value: string, regexName: string, conditionName = ''): string {
   let result = caddyVariables(value).replace(/\$([0-9])/g, `{re.${regexName}.$1}`).replace(/%([0-9])/g, `{re.${conditionName}.$1}`);
   if (!/^(?:https?:|\/|\{)/i.test(result)) result = `/${result}`;
   return result;
@@ -811,12 +909,12 @@ function caddyReplacement(value: string, regexName: string, conditionName = `${r
 function caddyVariables(value: string): string {
   return value
     .replace(/%\{HTTP_HOST}/gi, '{host}')
-    .replace(/%\{REQUEST_URI}/gi, '{uri}')
+    .replace(/%\{REQUEST_URI}/gi, value.includes('?') ? '{path}' : '{uri}')
     .replace(/%\{QUERY_STRING}/gi, '{query}');
 }
 
 function caddyUpstream(value: string): string {
-  return value.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+  return value.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
 }
 
 function caddyProtocol(value: string): string {
@@ -838,7 +936,10 @@ function quoteNginx(value: string): string {
 }
 
 function quoteCaddy(value: string): string {
-  return /^[A-Za-z0-9_./:~*?=+${}-]+$/.test(value) ? value : `"${value.replace(/(["\\])/g, '\\$1')}"`;
+  if (/^[A-Za-z0-9_./:~*?=+${}-]+$/.test(value)) return value;
+  // Inside double quotes Caddy only unescapes \", so a doubled backslash would stay doubled.
+  if (value.includes('\\') && !value.includes('`')) return `\`${value}\``;
+  return `"${value.replaceAll('"', '\\"')}"`;
 }
 
 function escapeRegex(value: string): string {

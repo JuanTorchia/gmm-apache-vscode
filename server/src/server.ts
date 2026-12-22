@@ -19,6 +19,7 @@ import {
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { getCatalog } from './catalog/catalog';
+import { ContextResolver } from './catalog/context';
 import { provideQuickFixes } from './codeactions/quickFixProvider';
 import { CertificateLoader } from './certificates/certificateLoader';
 import { provideCertificateLenses } from './codelens/certificateLens';
@@ -33,8 +34,10 @@ import { provideHover } from './hover/hoverProvider';
 import { provideDefinition } from './navigation/definitionProvider';
 import { provideDocumentLinks } from './navigation/documentLinkProvider';
 import { createPathResolver, uriToPath } from './navigation/pathResolver';
+import { parseApache } from './parser/parser';
 import { DEFAULT_SETTINGS, parseServerSettings, ServerSettings } from './settings';
 import { provideSymbols } from './symbols/symbolsProvider';
+import { looksLikeApache } from './validation/apacheShape';
 
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments<TextDocument>(TextDocument);
@@ -143,7 +146,9 @@ connection.onCodeAction((params): CodeAction[] =>
 
 connection.onDocumentFormatting((params): TextEdit[] => {
   const doc = documents.get(params.textDocument.uri);
-  return doc ? formatEdits(doc.getText(), params.options) : [];
+  if (!doc) return [];
+  const ast = astCache.get(doc.uri) ?? parseApache(doc.getText(), doc.uri);
+  return looksLikeApache(ast, getCatalog(), new ContextResolver(getCatalog(), ast)) ? formatEdits(doc.getText(), params.options) : [];
 });
 
 connection.onExecuteCommand((params) => {
