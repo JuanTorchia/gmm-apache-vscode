@@ -4,6 +4,20 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+### Fixed
+
+- Regex deny rules keep working in converted Caddyfiles. Backslashes were written twice, so `<FilesMatch "\.env$">` with `Require all denied` never matched and the file was served.
+- `<Files ~ "regex">` and `<Location ~ "regex">` convert as regexes instead of a file or path named `~`, and a `^` in a `<Files ~>` or `<FilesMatch>` pattern matches the start of the file name, so `^\.ht` still protects `.htpasswd`.
+- Redirects to nginx with `%{REQUEST_URI}` send the query once, using `return` where possible, and `%1` in a target becomes a named capture of its `RewriteCond` instead of an unrelated `$1`. A `%N` without a matching group is left as a `TODO`.
+- Converted redirects keep the request query as Apache does, a 303, 307 or 308 `RewriteRule` only applies to paths that match its pattern, and an absolute target without the `R` flag redirects in Caddy.
+- `ProxyPass /api/ http://backend/` removes the prefix in Caddy with `handle_path`. A target with its own path gets a `TODO`.
+- Regexes with lookaround, backreferences or other syntax RE2 rejects become a `TODO` for Caddy instead of a Caddyfile that does not load.
+- **Format Document** leaves files that are not Apache configs alone, such as nginx, Dovecot, supervisor or Logstash files, as diagnostics already did.
+
+### Tests
+
+- `npm run converter:validate` now runs in CI, loads every converted Caddyfile with `caddy validate` instead of `caddy adapt`, and compares live responses of Apache with the converted nginx and Caddy configs for deny, redirect and `ProxyPass` cases.
+
 ### Changed
 
 - Document the public quality evidence and stable release policy: changes accumulate on `main`, releases are limited to Mondays and at most one per week, CI, CodeQL, tests, the real-world Apache corpus, and upstream drift checks must pass, and only a disclosed CVE or critical crash may bypass the cadence. No pre-release channel is configured.

@@ -62,6 +62,10 @@ jobs:
       - name: Unit tests
         run: npm run test:unit -- --coverage
 
+      - name: Validate converted nginx and Caddy configs
+        if: matrix.os == 'ubuntu-latest'
+        run: npm run converter:validate
+
       - name: Build bundles
         run: npm run build
 

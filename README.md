@@ -68,9 +68,9 @@ Apache Conf and Apache Conf Snippets are the right choice if you only want highl
 
 Run **Apache: Convert .htaccess / VirtualHost to nginx** or **… to Caddyfile** from the Command Palette or editor context menu. The generated document opens beside the Apache source. In a normal config the command converts the `<VirtualHost>` under the cursor, or every VirtualHost when the cursor is outside one; a `.htaccess` file is converted as one site.
 
-The converter covers the portable, commonly deployed subset: `Redirect` / `RedirectMatch`; `RewriteRule` with common `RewriteCond` tests and `L`, `R`, `NC`, `QSA`, `NE`; WordPress/Laravel-style front controllers; `ErrorDocument`; response header set/unset; `ExpiresByType`; `DirectoryIndex`; `Options -Indexes`; path denial; basic auth; VirtualHost TLS; and `ProxyPass` / `ProxyPassReverse`. Outputs from the bundled WordPress, Laravel, Symfony, CodeIgniter and h5bp corpus are checked with real `nginx -t` and `caddy adapt` runs in Docker.
+The converter covers the portable, commonly deployed subset: `Redirect` / `RedirectMatch`; `RewriteRule` with common `RewriteCond` tests and `L`, `R`, `NC`, `QSA`, `NE`; WordPress/Laravel-style front controllers; `ErrorDocument`; response header set/unset; `ExpiresByType`; `DirectoryIndex`; `Options -Indexes`; path denial; basic auth; VirtualHost TLS; and `ProxyPass` / `ProxyPassReverse`. Outputs from the bundled WordPress, Laravel, Symfony, CodeIgniter and h5bp corpus are checked with real `nginx -t` and `caddy validate` runs in Docker, and deny, redirect and `ProxyPass` cases are served with Apache, nginx and Caddy to compare the status, `Location` and upstream URI.
 
-This is a migration starting point, not a promise of identical runtime behaviour. Apache module/section conditions, environment-variable rewrites and uncommon flags need manual design; nginx needs `headers-more` to remove response headers; Caddy cannot reference an Apache password file or choose a response header by its response MIME type. Certificate files, document roots and upstreams are referenced, not copied. Every directive without an exact mapping becomes a `TODO` comment containing the original line—nothing is silently discarded.
+This is a migration starting point, not a promise of identical runtime behaviour. Apache module/section conditions, environment-variable rewrites and uncommon flags need manual design; nginx needs `headers-more` to remove response headers; Caddy cannot reference an Apache password file or choose a response header by its response MIME type, and its RE2 regexes have no lookaround or backreferences. Certificate files, document roots and upstreams are referenced, not copied. Every directive without an exact mapping becomes a `TODO` comment containing the original line—nothing is silently discarded.
 
 See [NGINX Config](https://github.com/JuanTorchia/gmm-nginx-vscode), [Caddyfile](https://github.com/JuanTorchia/gmm-caddy-vscode) and [GMM Software Solutions](https://gmmhub.net/?utm_source=extension-readme&utm_medium=listing&utm_campaign=apache-converter).
 
@@ -270,7 +270,7 @@ npm run build
 npm test                         # unit + integration (integration needs a display, e.g. xvfb-run)
 npm run catalog:generate         # refresh the directive catalog from httpd.apache.org
 npm run tls:generate             # refresh the Mozilla TLS profiles (pinned guideline)
-npm run converter:validate       # nginx -t + caddy adapt for the .htaccess corpus (Docker)
+npm run converter:validate       # nginx -t + caddy validate for the .htaccess corpus, and live comparison with httpd (Docker)
 scripts/check-with-httpd.sh      # check the valid fixtures against real httpd builds (Docker)
 ```
 

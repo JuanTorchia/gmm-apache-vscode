@@ -2,13 +2,12 @@ const childProcess = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { CADDY_IMAGE, NGINX_IMAGE, checkBehavior } = require('./conversion-behavior.cjs');
 const { CONVERT_TO_CADDY, CONVERT_TO_NGINX, convertApache } = require('../server/out/conversion/converter.js');
 const { parseApache } = require('../server/out/parser/parser.js');
 
 const ROOT = path.join(__dirname, '..');
 const HTACCESS = path.join(ROOT, 'test', 'fixtures', 'htaccess');
-const NGINX_IMAGE = 'nginx:1.29-alpine';
-const CADDY_IMAGE = 'caddy:2.11.9'; // Matches the catalog currently shipped by gmm-caddy-vscode.
 
 function main() {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'gmm-apache-converter-'));
@@ -25,19 +24,23 @@ function main() {
       const caddyFile = `${stem}.Caddyfile`;
       fs.writeFileSync(path.join(temporary, nginxFile), convertApache(text, document, CONVERT_TO_NGINX).content, { mode: 0o600 });
       fs.writeFileSync(path.join(temporary, caddyFile), convertApache(text, document, CONVERT_TO_CADDY).content, { mode: 0o600 });
-      runDocker(NGINX_IMAGE, ['nginx', '-t', '-c', `/configs/${nginxFile}`], temporary, `${name}: nginx -t`);
-      runDocker(CADDY_IMAGE, ['caddy', 'adapt', '--config', `/configs/${caddyFile}`, '--adapter', 'caddyfile'], temporary, `${name}: caddy adapt`);
+      console.log(`${stem}: ${name}`);
     }
+    // One container per server checks every file: starting containers dominates the run time.
+    runDocker(NGINX_IMAGE, 'for file in /configs/*.nginx.conf; do nginx -t -c "$file" || exit 1; done', temporary, 'nginx -t');
+    runDocker(CADDY_IMAGE, 'for file in /configs/*.Caddyfile; do echo "$file" >&2; caddy validate --config "$file" --adapter caddyfile || exit 1; done', temporary, 'caddy validate');
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });
   }
   console.log(`Validated nginx and Caddy output for ${converted} .htaccess corpus files.`);
+  checkBehavior((text, target) =>
+    convertApache(text, parseApache(text, 'file:///etc/apache2/sites-enabled/app.conf'), target === 'nginx' ? CONVERT_TO_NGINX : CONVERT_TO_CADDY).content);
 }
 
 function runDocker(image, command, directory, label) {
   const result = childProcess.spawnSync(
     'docker',
-    ['run', '--rm', '--network', 'none', '-v', `${directory}:/configs:ro`, image, ...command],
+    ['run', '--rm', '--network', 'none', '-v', `${directory}:/configs:ro`, '--entrypoint', 'sh', image, '-c', command],
     { encoding: 'utf8' },
   );
   if (result.error) throw new Error(`${label}: could not run Docker: ${result.error.message}`);
