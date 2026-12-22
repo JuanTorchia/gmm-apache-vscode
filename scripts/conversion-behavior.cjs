@@ -157,21 +157,22 @@ function checkBehavior(convert) {
 function serve(directory, file, config, image, command, cases) {
   fs.writeFileSync(path.join(directory, file), config);
   const requests = cases.flatMap(({ host, requests: paths }) => paths.map((uri) => ({ host, uri })));
-  // The pause keeps the connection open: proxies drop the request when the client closes its side early.
-  const get = ({ host, uri }) => `(printf '%s\\r\\n' 'GET ${uri} HTTP/1.1' 'Host: ${host}' 'Connection: close' ''; sleep 1) | nc 127.0.0.1 80`;
+  const send = ({ host, uri }) => `printf '%s\\r\\n' 'GET ${uri} HTTP/1.1' 'Host: ${host}' 'Connection: close' ''`;
   const script = [
     `(${command}) >/tmp/log 2>&1 &`,
     // Ready once the first case answers.
-    `for i in $(seq 50); do ${get(requests[0])} 2>/dev/null | grep -q '^HTTP/' && break; sleep 0.2; done`,
-    ...requests.map((request, index) => `${get(request)} >/tmp/response-${index} &\npids="$pids $!"`),
+    `for i in $(seq 50); do ${send(requests[0])} | nc 127.0.0.1 80 2>/dev/null | grep -q '^HTTP/' && break; sleep 0.2; done`,
+    // Proxies drop a request when the client closes its side early, so hold it open. The staggered start and the long
+    // hold leave room for the upstream's `nc`, whose tiny accept queue makes concurrent connections retry after 1 s.
+    ...requests.map((request, index) => `(${send(request)}; sleep 5) | nc 127.0.0.1 80 >/tmp/response-${index} &\npids="$pids $!"; sleep 0.05`),
     'wait $pids',
     ...requests.map((_, index) => `cat /tmp/response-${index}; echo; echo ---end---`),
     'cat /tmp/log >&2',
   ].join('\n');
   const result = childProcess.spawnSync(
     'docker',
-    ['run', '--rm', '--network', 'none', '-v', `${directory}:/configs:ro`, '--entrypoint', 'sh', image, '-c', script],
-    { encoding: 'utf8', timeout: 120_000 },
+    ['run', '--rm', '--init', '--network', 'none', '-v', `${directory}:/configs:ro`, '--entrypoint', 'timeout', image, '60', 'sh', '-c', script],
+    { encoding: 'utf8' },
   );
   if (result.error) throw new Error(`${image}: could not run Docker: ${result.error.message}`);
   const responses = result.stdout.replaceAll('\r', '').split('\n---end---\n').slice(0, requests.length);
