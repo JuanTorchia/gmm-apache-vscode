@@ -68,6 +68,40 @@ const CASES = [
     requests: ['/', '/shop/a?x=1', '/q/a?x=1', '/q/b%20c', '/moved', '/moved?x=1', '/old/a', '/old/a?x=1', '/v1/a', '/v1/a?x=1'],
   },
   {
+    name: 'deny with file name wildcards',
+    config: `
+  <Files "*.sql">
+    Require all denied
+  </Files>
+  <Files ".ht*">
+    Require all denied
+  </Files>
+  <Files "secret?.txt">
+    Require all denied
+  </Files>`,
+    requests: ['/dump.sql', '/private/dump.sql', '/.htpasswd', '/secret1.txt', '/secret.txt', '/xsql', '/private/a.txt'],
+  },
+  {
+    name: 'conditions on the path',
+    config: `
+  RewriteEngine On
+  RewriteCond %{REQUEST_URI} ^/exact$
+  RewriteRule ^ https://new.test/exact [L,R=301]
+  RewriteCond %{REQUEST_URI} "!^/(index\\.html|b c|xenv)?$"
+  RewriteRule ^ https://new.test/other [L,R=302]`,
+    requests: ['/exact', '/exact?x=1', '/', '/?x=1', '/xenv?x=1', '/b%20c?x=1', '/other?x=1'],
+  },
+  {
+    name: 'ProxyPass without a trailing slash',
+    config: '\n  ProxyPass /app http://127.0.0.1:9000',
+    requests: ['/app/users?id=1', '/app/b%20c', '/app', '/app?x=1', '/application'],
+  },
+  {
+    name: 'ProxyPass at the root',
+    config: '\n  ProxyPass / http://127.0.0.1:9000/',
+    requests: ['/', '/users?id=1'],
+  },
+  {
     name: 'ProxyPass',
     config: '\n  ProxyPass /api/ http://127.0.0.1:9000/',
     requests: ['/api/users?id=1', '/api/'],
@@ -81,7 +115,7 @@ function checkBehavior(convert) {
   const failures = [];
   let compared = 0;
   try {
-    for (const file of ['index.html', '.htpasswd', 'x.env', 'xenv', 'private/12', 'private/a.txt']) {
+    for (const file of ['index.html', '.htpasswd', 'x.env', 'xenv', 'dump.sql', 'private/dump.sql', 'secret1.txt', 'secret.txt', 'private/12', 'private/a.txt']) {
       const absolute = path.join(directory, 'site', file);
       fs.mkdirSync(path.dirname(absolute), { recursive: true });
       fs.writeFileSync(absolute, file);
