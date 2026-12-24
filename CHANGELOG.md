@@ -6,6 +6,10 @@ All notable changes to this extension are documented here. The format follows [K
 
 ### Fixed
 
+- Converted nginx and Caddy configs no longer open paths Apache blocks. Access rules are now checked before the target picks a location or route, in the order Apache merges `<Directory>`, `<Files>`, `<Location>` and `<If>`, so a `<FilesMatch>`, another `<Location>` or a `ProxyPass` cannot bypass them.
+- `Require ip`, `Require local`, `Require method`, `<RequireAll>`, `<RequireAny>`, `<RequireNone>`, `<Limit>`, `<LimitExcept>`, `AllowMethods`, `Order`/`Allow`/`Deny` with addresses, `<Directory>` below the document root, wildcards in `<Location>`, `Redirect 403` and `RewriteRule [F]`/`[G]` are converted instead of dropped. Sections outside the `<VirtualHost>` in the same file apply to it too.
+- A restriction the target cannot express, such as `Require host`, an `<If>` condition or a password file in Caddy, now denies the requests it covers and leaves a `TODO`. Before, only the `TODO` was left and the path was served.
+- `ProxyPass /path !` keeps that path away from the upstream.
 - Regex deny rules keep working in converted Caddyfiles. Backslashes were written twice, so `<FilesMatch "\.env$">` with `Require all denied` never matched and the file was served.
 - `<Files ~ "regex">` and `<Location ~ "regex">` convert as regexes instead of a file or path named `~`, and a `^` in a `<Files ~>` or `<FilesMatch>` pattern matches the start of the file name, so `^\.ht` still protects `.htpasswd`.
 - Redirects to nginx with `%{REQUEST_URI}` send the query once, using `return` where possible, and `%1` in a target becomes a named capture of its `RewriteCond` instead of an unrelated `$1`. A `%N` without a matching group is left as a `TODO`.
@@ -19,6 +23,7 @@ All notable changes to this extension are documented here. The format follows [K
 
 ### Tests
 
+- `npm run converter:validate` serves about 50 access control cases with Apache, nginx and Caddy, and fails when a converted config answers a request Apache rejects.
 - `npm run converter:validate` now runs in CI, loads every converted Caddyfile with `caddy validate` instead of `caddy adapt`, and compares live responses of Apache with the converted nginx and Caddy configs for deny, redirect and `ProxyPass` cases.
 
 ### Changed
