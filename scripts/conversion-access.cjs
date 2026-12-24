@@ -16,6 +16,7 @@ const HTTPD_MODULES = [
 const CLIENT = `
 request() { (cat "/configs/requests/$1"; sleep "$2") | nc 127.0.0.1 80 2>/dev/null | head -n 1 > "/tmp/status-$1"; }
 for try in $(seq 50); do request 0 0.1; [ -s /tmp/status-0 ] && break; sleep 0.1; done
+[ -s /tmp/status-0 ] || { cat /tmp/log >&2; exit 1; }
 total=$(ls /configs/requests | wc -l)
 index=0
 pids=
@@ -24,7 +25,8 @@ while [ $index -lt $total ]; do
   index=$((index + 1))
   if [ $((index % 40)) = 0 ]; then wait $pids; pids=; fi
 done
-wait $pids
+# Without arguments 'wait' would wait for the server too.
+[ -z "$pids" ] || wait $pids
 index=0
 while [ $index -lt $total ]; do
   # The upstream's nc has a tiny accept queue, so a proxied request may need another try.
