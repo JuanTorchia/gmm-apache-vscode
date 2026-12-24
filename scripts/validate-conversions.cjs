@@ -3,13 +3,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { CADDY_IMAGE, NGINX_IMAGE, checkBehavior } = require('./conversion-behavior.cjs');
+const { checkAccess } = require('./conversion-access.cjs');
 const { CONVERT_TO_CADDY, CONVERT_TO_NGINX, convertApache } = require('../server/out/conversion/converter.js');
 const { parseApache } = require('../server/out/parser/parser.js');
 
 const ROOT = path.join(__dirname, '..');
 const HTACCESS = path.join(ROOT, 'test', 'fixtures', 'htaccess');
 
-function main() {
+async function main() {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'gmm-apache-converter-'));
   let converted = 0;
   try {
@@ -33,8 +34,10 @@ function main() {
     fs.rmSync(temporary, { recursive: true, force: true });
   }
   console.log(`Validated nginx and Caddy output for ${converted} .htaccess corpus files.`);
-  checkBehavior((text, target) =>
-    convertApache(text, parseApache(text, 'file:///etc/apache2/sites-enabled/app.conf'), target === 'nginx' ? CONVERT_TO_NGINX : CONVERT_TO_CADDY).content);
+  const convert = (text, target, uri = 'file:///etc/apache2/sites-enabled/app.conf') =>
+    convertApache(text, parseApache(text, uri), target === 'nginx' ? CONVERT_TO_NGINX : CONVERT_TO_CADDY).content;
+  checkBehavior(convert);
+  await checkAccess(convert);
 }
 
 function runDocker(image, command, directory, label) {
@@ -47,4 +50,7 @@ function runDocker(image, command, directory, label) {
   if (result.status !== 0) throw new Error(`${label} failed:\n${result.stderr || result.stdout}`);
 }
 
-main();
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

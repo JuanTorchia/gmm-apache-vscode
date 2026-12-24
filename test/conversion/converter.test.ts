@@ -84,29 +84,29 @@ UnknownDirective keep-me
 
   it('writes regex backslashes once in the Caddyfile', () => {
     const caddy = convertHost('<FilesMatch "\\.env$">\n  Require all denied\n</FilesMatch>', CONVERT_TO_CADDY);
-    expect(caddy).toContain('path_regexp apache_path_1 `\\.env$`');
+    expect(caddy).toContain('path_regexp `\\.env$`');
   });
 
   it.each(['<Files ~ "^\\.ht">', '<FilesMatch "^\\.ht">'])('converts %s as a regex over the file name', (open) => {
     const body = `${open}\n  Require all denied\n</${open.slice(1).split(/[ >]/)[0]}>`;
-    expect(convertHost(body, CONVERT_TO_NGINX)).toContain('location ~ "/\\\\.ht" {');
-    expect(convertHost(body, CONVERT_TO_CADDY)).toContain('path_regexp apache_path_1 `/\\.ht`');
+    expect(convertHost(body, CONVERT_TO_NGINX)).toContain('if ($uri ~ "/\\\\.ht[^/]*$") { return 403; }');
+    expect(convertHost(body, CONVERT_TO_CADDY)).toContain('path_regexp `/\\.ht[^/]*$`');
   });
 
   it('converts <Location ~> as a regex over the URL path', () => {
     const body = '<Location ~ "^/private/\\d+$">\n  Require all denied\n</Location>';
-    expect(convertHost(body, CONVERT_TO_NGINX)).toContain('location ~ "^/private/\\\\d+$" {');
-    expect(convertHost(body, CONVERT_TO_CADDY)).toContain('path_regexp apache_path_1 `^/private/\\d+$`');
+    expect(convertHost(body, CONVERT_TO_NGINX)).toContain('if ($uri ~ "^/private/\\\\d+$") { return 403; }');
+    expect(convertHost(body, CONVERT_TO_CADDY)).toContain('path_regexp `^/private/\\d+$`');
   });
 
   it.each([
     ['*.sql', '/[^/]*\\.sql$'],
     ['.ht*', '/\\.ht[^/]*$'],
-    ['a?[!b-d].txt', '/a[^/][^b-d]\\.txt$'],
+    ['a?[!b-d].txt', '/a[^/][^/b-d]\\.txt$'],
   ])('converts the wildcards of <Files "%s">', (glob, regex) => {
     const body = `<Files "${glob}">\n  Require all denied\n</Files>`;
-    expect(convertHost(body, CONVERT_TO_NGINX)).toContain(`location ~ "${regex.replaceAll('\\', '\\\\')}" {`);
-    expect(convertHost(body, CONVERT_TO_CADDY)).toContain(`path_regexp apache_path_1 \`${regex}\``);
+    expect(convertHost(body, CONVERT_TO_NGINX)).toContain(`if ($uri ~ "${regex.replaceAll('\\', '\\\\')}") { return 403; }`);
+    expect(convertHost(body, CONVERT_TO_CADDY)).toContain(`path_regexp \`${regex}\``);
   });
 
   it('tests %{REQUEST_URI} conditions against the path without the query in nginx', () => {
@@ -184,7 +184,7 @@ UnknownDirective keep-me
   it('leaves regexes RE2 cannot compile as TODOs for Caddy only', () => {
     const body = '<FilesMatch "^(?!index\\.php$).*\\.php$">\n  Require all denied\n</FilesMatch>\nRedirectMatch 301 ^/(?!new)(.*)$ /new/$1\nRewriteRule ^/(a)/\\1$ /b [L]';
     const caddy = convertHost(body, CONVERT_TO_CADDY);
-    expect(withoutComments(caddy)).not.toContain('path_regexp');
+    expect(withoutComments(caddy).match(/path_regexp.*/g)).toEqual(['path_regexp `/[^/]*\\.php$`']);
     expect(caddy.match(/TODO \(regex uses lookaround/g)).toHaveLength(3);
     expect(convertHost(body, CONVERT_TO_NGINX)).not.toContain('RE2');
   });
@@ -219,6 +219,113 @@ UnknownDirective keep-me
   it('strips the ProxyPass prefix in Caddy', () => {
     const caddy = convertHost('  ProxyPass /api/ http://127.0.0.1:8080/', CONVERT_TO_CADDY);
     expect(caddy).toContain('handle_path /api/* {');
+  });
+
+  describe('access rules', () => {
+    const DENY = 'Require all denied';
+    const code = (body: string, target: typeof CONVERT_TO_NGINX | typeof CONVERT_TO_CADDY): string =>
+      withoutComments(convertHost(`  DocumentRoot /srv/www\n${body}`, target));
+
+    it('checks access before nginx picks a location', () => {
+      const nginx = code(`<Location "/">\n${DENY}\n</Location>\n<FilesMatch "\\.txt$">\nHeader set X-A 1\n</FilesMatch>`, CONVERT_TO_NGINX);
+      expect(nginx).toMatch(/^ {4}return 403;$/m);
+      expect(nginx).not.toContain('location /');
+    });
+
+    it('checks access before a Caddy handle sends the request upstream', () => {
+      const caddy = code(`ProxyPass /api http://127.0.0.1:1\n<Location "/api">\n${DENY}\n</Location>`, CONVERT_TO_CADDY);
+      const order = ['route {', 'respond @apache_denied_1 403', 'handle_path /api/* {', 'file_server'].map((line) => caddy.indexOf(line));
+      expect(order.every((index) => index > 0)).toBe(true);
+      expect([...order].sort((a, b) => a - b)).toEqual(order);
+    });
+
+    it('expands the wildcards of a <Location>', () => {
+      const body = `<Location "/priv*">\n${DENY}\n</Location>`;
+      expect(code(body, CONVERT_TO_NGINX)).toContain('if ($uri ~ "^/priv[^/]*$") { return 403; }');
+      expect(code(body, CONVERT_TO_CADDY)).toContain('path_regexp "^/priv[^/]*$"');
+    });
+
+    it('converts Require ip in its short and netmask notations', () => {
+      const body = '<Location "/a">\nRequire ip 10 192.168.0.0/255.255.0.0 2001:db8::/32\n</Location>';
+      const nginx = code(body, CONVERT_TO_NGINX);
+      expect(nginx).toMatch(/geo \$apache_1_ip_1 \{\s+default 0;\s+10\.0\.0\.0\/8 1;\s+192\.168\.0\.0\/16 1;\s+2001:db8::\/32 1;/);
+      expect(nginx).toContain('if ($apache_1_ip_1 = 1) { set $apache_1_test_2 0; }');
+      expect(code(body, CONVERT_TO_CADDY)).toContain('!remote_ip("10.0.0.0/8", "192.168.0.0/16", "2001:db8::/32")');
+    });
+
+    it('maps directories below the document root to URLs, in the order Apache merges them', () => {
+      const body = `<Directory "/srv/www/open">\nRequire all granted\n</Directory>\n<Directory "/">\n${DENY}\n</Directory>`;
+      const nginx = code(body, CONVERT_TO_NGINX);
+      expect(nginx.indexOf('set $apache_denied 1;')).toBeLessThan(nginx.indexOf('if ($uri ~ "^/open(?:/|$)") { set $apache_denied 0; }'));
+      expect(code(body, CONVERT_TO_CADDY)).toContain('expression `!path_regexp("^/open(?:/|$)")`');
+    });
+
+    it('applies the sections outside the VirtualHost', () => {
+      const source = `<FilesMatch "^\\.ht">\n${DENY}\n</FilesMatch>\n${vhost('  DocumentRoot /srv/www')}`;
+      expect(convert(source, CONVERT_TO_NGINX, 'file:///etc/apache2/apache2.conf')).toContain('{ return 403; }');
+    });
+
+    it.each([
+      ['a condition', `<If "%{HTTP_HOST} == 'a'">\n${DENY}\n</If>`],
+      ['a host name', '<Location "/">\nRequire host example.org\n</Location>'],
+      ['a negated unknown provider', '<Location "/">\n<RequireAll>\nRequire all granted\nRequire not env blocked\n</RequireAll>\n</Location>'],
+      ['a denied environment', '<Location "/">\nOrder allow,deny\nAllow from all\nDeny from env=blocked\n</Location>'],
+      ['a replaced client address', 'RemoteIPHeader X-Forwarded-For\n<Location "/">\nRequire ip 10.0.0.1\n</Location>'],
+      ['a login without a password file', '<Location "/">\nRequire valid-user\n</Location>'],
+      ['a client certificate', 'SSLVerifyClient require'],
+      ['a regex that is not relative to the document root', `<DirectoryMatch "(a|b)/c">\n${DENY}\n</DirectoryMatch>`],
+      ['an unknown RewriteCond', 'RewriteCond %{ENV:x} y\nRewriteRule ^ - [F]'],
+    ])('denies access and leaves a TODO for %s', (_, body) => {
+      expect(code(body, CONVERT_TO_NGINX)).toMatch(/^ {4}return 403;$/m);
+      expect(code(body, CONVERT_TO_CADDY)).toMatch(/^ {4}respond 403$/m);
+      for (const target of [CONVERT_TO_NGINX, CONVERT_TO_CADDY] as const) expect(convertHost(body, target)).toContain('# TODO (');
+    });
+
+    it('denies what a lookahead in a Caddy regex would have let through', () => {
+      const caddy = convertHost(`<LocationMatch "/\\.(?!well-known)">\n${DENY}\n</LocationMatch>`, CONVERT_TO_CADDY);
+      expect(caddy).toContain('path_regexp `/\\.`');
+      expect(caddy).toContain('RE2 does not support; access is denied instead)');
+    });
+
+    it('asks for a password wherever the location is, and only there', () => {
+      const body = '<Location "/">\nAuthType Basic\nAuthName "A b"\nAuthUserFile /etc/users\nRequire valid-user\n</Location>\n<Location "/open">\nRequire all granted\n</Location>';
+      const nginx = code(body, CONVERT_TO_NGINX);
+      expect(nginx).toContain('set $apache_realm "A b";');
+      expect(nginx).toContain('if ($uri ~ "^/open(?:/|$)") { set $apache_denied 0; set $apache_realm off; }');
+      expect(nginx).toContain('auth_basic $apache_realm;');
+      expect(code(body, CONVERT_TO_CADDY)).toContain('respond @apache_denied_1 403');
+    });
+
+    it('converts RewriteRule [F] with its conditions', () => {
+      const body = 'RewriteCond %{HTTP_USER_AGENT} ^$ [OR]\nRewriteCond %{HTTP_USER_AGENT} bad [NC]\nRewriteRule \\.git - [F]';
+      const nginx = code(body, CONVERT_TO_NGINX);
+      expect(nginx).toContain('if ($http_user_agent ~ "(?i)bad")');
+      expect(nginx).toContain('{ return 403; }');
+      expect(code(body, CONVERT_TO_CADDY)).toContain('{http.request.header.User-Agent}.matches("(?i)bad")');
+    });
+
+    it('checks the target of an internal rewrite', () => {
+      const nginx = code(`RewriteRule ^/a$ /private/a [L]\n<Files "a">\n${DENY}\n</Files>`, CONVERT_TO_NGINX);
+      expect(nginx).toContain('rewrite "^/a$" /private/a; set $apache_rewritten 1; }');
+      expect(nginx.trimEnd().split('\n').at(-3)).toContain('{ return 403; }');
+    });
+
+    it.each([
+      ['<Files "index.html">', true],
+      ['<FilesMatch "\\.php$">', false],
+      ['<Location "/docs/index.html">', true],
+      ['<LocationMatch "^/docs/.*html$">', true],
+      ['<Location "/docs">', false],
+    ])('checks the index file Caddy serves for a directory when %s may cover it', (open, checked) => {
+      const body = `${open}\n${DENY}\n</${open.slice(1).split(' ')[0]}>`;
+      expect(code(body, CONVERT_TO_CADDY).includes('@apache_index')).toBe(checked);
+    });
+
+    it('leaves a site without restrictions as it was', () => {
+      const body = '<Directory "/srv/www">\nRequire all granted\n</Directory>\nProxyPass /api http://127.0.0.1:1';
+      expect(code(body, CONVERT_TO_NGINX)).not.toMatch(/403|apache_denied/);
+      expect(code(body, CONVERT_TO_CADDY)).not.toMatch(/route|403/);
+    });
   });
 
   it.each(htaccessNames())('converts the %s corpus fixture with balanced output and an explicit TODO for every gap', (name) => {

@@ -1,6 +1,8 @@
 import { Position } from 'vscode-languageserver-types';
 import { ApacheDocument, Directive } from '../parser/ast';
 import { directiveAt, walkDirectives } from '../parser/parser';
+import { AccessPolicy, accessPolicy, AccessStep, deniedBy, Denial, escapeRegex, globRegex, isGlob, matchesOrUnsure, prefixRegex, replacesAddress, rewriteDenial } from './access';
+import { and, caddyExpression, Expr, FALSE, not, NginxTests, or, REWRITTEN } from './expression';
 import { isRe2Compatible } from './re2';
 
 // LSP command IDs intentionally differ from the VS Code UI command IDs.
@@ -37,6 +39,12 @@ interface Context {
   readonly todoKeys: Set<string>;
   readonly unitIndex: number;
   readonly expires: { mime: string; seconds: number }[];
+  readonly nginxTests: NginxTests;
+  readonly addressReplaced: boolean;
+  /** Access rules every request must pass, whatever location or route it ends up in. */
+  access: AccessPolicy;
+  /** Requests rejected by RewriteRules outside sections, in the order Caddy evaluates them. */
+  readonly rewriteDenials: Denial[];
   ruleIndex: number;
   sectionIndex: number;
 }
@@ -83,7 +91,7 @@ export function convertApache(
   const units = selectedUnits(document, position);
   if (units.length === 0) throw new Error('No .htaccess document or <VirtualHost> section was found.');
   if (command === CONVERT_TO_NGINX) {
-    const conversions = units.map((unit, index) => nginxServer(unit, text, document.htaccess, index));
+    const conversions = units.map((unit, index) => nginxServer(unit, text, document, index));
     const httpPrelude = conversions.flatMap((conversion) => conversion.httpPrelude);
     const beforeServers = httpPrelude.length > 0 ? `${httpPrelude.join('\n')}\n\n` : '';
     return {
@@ -93,7 +101,7 @@ export function convertApache(
       unitCount: units.length,
     };
   }
-  const sites = units.map((unit, index) => caddySite(unit, text, document.htaccess, index));
+  const sites = units.map((unit, index) => caddySite(unit, text, document, index));
   return {
     content: `# Generated from Apache by Apache Config (GMM). Review every TODO before deployment.\n${sites.join('\n\n')}\n`,
     language: 'caddyfile',
@@ -111,13 +119,46 @@ function selectedUnits(document: ApacheDocument, position?: Position): Conversio
   return current?.block ? [{ section: current, directives: current.block.children }] : virtualHosts.map((section) => ({ section, directives: section.block!.children }));
 }
 
-function createContext(text: string, htaccess: boolean, unitIndex: number): Context {
-  return { text, htaccess, mapped: new Set(), todos: [], todoKeys: new Set(), unitIndex, expires: [], ruleIndex: 0, sectionIndex: 0 };
+function createContext(text: string, document: ApacheDocument, unitIndex: number): Context {
+  return {
+    text,
+    htaccess: document.htaccess,
+    mapped: new Set(),
+    todos: [],
+    todoKeys: new Set(),
+    unitIndex,
+    expires: [],
+    nginxTests: new NginxTests(`apache_${unitIndex + 1}`),
+    addressReplaced: replacesAddress(document),
+    access: { chains: [], denials: [] },
+    rewriteDenials: [],
+    ruleIndex: 0,
+    sectionIndex: 0,
+  };
 }
 
-function nginxServer(unit: ConversionUnit, text: string, htaccess: boolean, index: number): NginxConversion {
-  const context = createContext(text, htaccess, index);
+function readAccess(unit: ConversionUnit, document: ApacheDocument, metadata: ServerMetadata, context: Context, target: Target): void {
+  const documentRoot = metadata.documentRoot ?? document.directives.find((directive) => directive.key === 'documentroot')?.args[0]?.value;
+  context.access = accessPolicy({
+    document,
+    directives: unit.directives,
+    target,
+    documentRoot,
+    proxied: proxiedRequests(unit),
+    map: (directive) => context.mapped.add(directive),
+    todo: (directive, reason) => todo(context, directive, reason),
+  });
+}
+
+function hasAccessRules(context: Context): boolean {
+  return context.access.denials.length > 0 || context.access.chains.length > 0;
+}
+
+function nginxServer(unit: ConversionUnit, text: string, document: ApacheDocument, index: number): NginxConversion {
+  const { htaccess } = document;
+  const context = createContext(text, document, index);
   const metadata = metadataOf(unit, context);
+  readAccess(unit, document, metadata, context, 'nginx');
   const body: string[] = [];
   const prelude: string[] = [];
   body.push(`    listen ${metadata.port}${metadata.tls ? ' ssl' : ''};`);
@@ -127,7 +168,21 @@ function nginxServer(unit: ConversionUnit, text: string, htaccess: boolean, inde
   if (metadata.certificate) body.push(`    ssl_certificate ${quoteNginx(metadata.certificate)};`);
   if (metadata.certificateKey) body.push(`    ssl_certificate_key ${quoteNginx(metadata.certificateKey)};`);
   if (metadata.protocols.length > 0) body.push(`    ssl_protocols ${metadata.protocols.join(' ')};`);
-  emitScope(unit.directives, context, 'nginx', body, prelude, '    ');
+  const scope: string[] = [];
+  emitScope(unit.directives, context, 'nginx', scope, prelude, '    ');
+  const { checks, login } = nginxAccess(context, '    ');
+  const rewrites = scope.some((line) => line.includes(`set ${REWRITTEN} 1;`));
+  if (scope.some((line) => line.includes(REWRITTEN))) body.push(`    set ${REWRITTEN} 0;`);
+  // Apache checks .htaccess requests before redirects and VirtualHost requests after them. An internal rewrite
+  // leaves <Location> looking at the original URL and <Files> at the new file, so both have to pass.
+  if (rewrites || htaccess) body.push(...checks);
+  const keepsLogin = rewrites && login.some((line) => line.includes('$apache_realm'));
+  if (keepsLogin) body.push('    set $apache_first_realm $apache_realm;', '    set $apache_first_users $apache_users;');
+  body.push(...scope);
+  if (rewrites || !htaccess) body.push(...checks);
+  if (keepsLogin) body.push('    if ($apache_first_realm != off) { set $apache_realm $apache_first_realm; set $apache_users $apache_first_users; }');
+  body.push(...login);
+  prelude.push(...context.nginxTests.geo);
   if (context.expires.length > 0) {
     const variable = `$apache_expires_${context.unitIndex + 1}`;
     prelude.push(`  map $sent_http_content_type ${variable} {`);
@@ -144,9 +199,11 @@ function nginxServer(unit: ConversionUnit, text: string, htaccess: boolean, inde
   };
 }
 
-function caddySite(unit: ConversionUnit, text: string, htaccess: boolean, index: number): string {
-  const context = createContext(text, htaccess, index);
+function caddySite(unit: ConversionUnit, text: string, document: ApacheDocument, index: number): string {
+  const { htaccess } = document;
+  const context = createContext(text, document, index);
   const metadata = metadataOf(unit, context);
+  readAccess(unit, document, metadata, context, 'caddy');
   const body: string[] = [];
   const unusedPrelude: string[] = [];
   body.push(`  root * ${quoteCaddy(metadata.documentRoot ?? '/srv')}`);
@@ -163,12 +220,135 @@ function caddySite(unit: ConversionUnit, text: string, htaccess: boolean, index:
     const directive = unit.directives.find((candidate) => candidate.key === (metadata.certificate ? 'sslcertificatefile' : 'sslcertificatekeyfile'));
     if (directive) todo(context, directive, 'Caddy needs both certificate and key paths');
   }
-  emitScope(unit.directives, context, 'caddy', body, unusedPrelude, '  ');
-  body.push('  file_server');
+  const scope: string[] = [];
+  emitScope(unit.directives, context, 'caddy', scope, unusedPrelude, '  ');
+  scope.push('  file_server');
+  if (hasAccessRules(context) || context.rewriteDenials.length > 0) body.push(...caddyRoute(scope, unit, context));
+  else body.push(...scope);
   addUnmappedTodos(unit, context);
   appendTodos(body, context, '  ');
   const addresses = caddyAddresses(metadata, htaccess, index);
   return `${addresses.join(', ')} {\n${body.join('\n')}\n}`;
+}
+
+/** The server runs these before it picks a location, so no location can bypass them. */
+function nginxAccess(context: Context, indent: string): { readonly checks: string[]; readonly login: string[] } {
+  const output: string[] = [];
+  const login: string[] = [];
+  for (const chain of context.access.chains) {
+    const [first] = chain;
+    if (chain.length === 1 && !first.credentials) emitNginxDenial({ when: deniedBy(chain), status: 403 }, context, output, indent);
+    else if (chain.length === 1 && first.when.kind === 'const' && first.login.kind === 'const') {
+      emitNginxDenial({ when: first.denied, status: 403 }, context, output, indent);
+      login.push(`${indent}auth_basic ${quoteNginx(first.credentials!.realm)};`, `${indent}auth_basic_user_file ${quoteNginx(first.credentials!.file)};`);
+    } else {
+      emitNginxChain(chain, context, output, indent);
+      if (chain.some((step) => step.credentials)) login.push(`${indent}auth_basic $apache_realm;`, `${indent}auth_basic_user_file $apache_users;`);
+    }
+  }
+  context.access.denials.forEach((denial) => emitNginxDenial(denial, context, output, indent));
+  return { checks: output, login };
+}
+
+/** Work out the outcome section by section, as Apache merges them. */
+function emitNginxChain(steps: readonly AccessStep[], context: Context, output: string[], indent: string): void {
+  const tests = context.nginxTests;
+  const file = steps.find((step) => step.credentials)?.credentials?.file;
+  output.push(`${indent}set $apache_denied 0;`);
+  if (file) output.push(`${indent}set $apache_realm off;`, `${indent}set $apache_users ${quoteNginx(file)};`);
+  for (const { when, replaces, denied, login, credentials } of steps) {
+    const applies = replaces ? when : and(when, denied);
+    if (applies === FALSE) continue;
+    const assignments = [`set $apache_denied ${replaces ? tests.value(denied, '1', '0', output, indent) : 1};`];
+    if (file && replaces) {
+      assignments.push(`set $apache_realm ${credentials ? tests.value(login, quoteNginx(credentials.realm), 'off', output, indent) : 'off'};`);
+      if (credentials) assignments.push(`set $apache_users ${quoteNginx(credentials.file)};`);
+    }
+    if (applies.kind === 'const') output.push(...assignments.map((line) => `${indent}${line}`));
+    else output.push(`${indent}if (${tests.condition(applies, output, indent)}) { ${assignments.join(' ')} }`);
+  }
+  output.push(`${indent}if ($apache_denied = 1) { return 403; }`);
+}
+
+function emitNginxDenial({ when, status }: Denial, context: Context, output: string[], indent: string): void {
+  if (when.kind === 'const') {
+    if (when.value) output.push(`${indent}return ${status};`);
+    return;
+  }
+  for (const test of when.kind === 'or' ? when.items : [when]) {
+    const condition = context.nginxTests.condition(test, output, indent);
+    output.push(`${indent}if (${condition}) { return ${status}; }`);
+  }
+}
+
+function emitCaddyDenial({ when, status }: Denial, name: string, output: string[], indent: string): void {
+  if (when.kind === 'const') {
+    if (when.value) output.push(`${indent}respond ${status}`);
+    return;
+  }
+  const matcher = when.kind === 'path' ? `path_regexp ${quoteCaddy(when.pattern)}` : `expression \`${caddyExpression(when)}\``;
+  output.push(`${indent}@${name} ${matcher}`, `${indent}respond @${name} ${status}`);
+}
+
+/** Caddy sorts site directives and would run `handle` before `respond`; `route` keeps the order Apache works in. */
+function caddyRoute(scope: readonly string[], unit: ConversionUnit, context: Context): string[] {
+  const site: string[] = [];
+  const rewrites: string[] = [];
+  const rest: string[] = [];
+  for (const chunk of topLevelBlocks(scope)) {
+    const directive = chunk[0].trim().split(/\s/)[0];
+    if (directive.startsWith('#') || ['header', 'handle_errors'].includes(directive)) site.push(...chunk);
+    else if (directive.startsWith('@') || ['redir', 'rewrite', 'try_files', 'respond'].includes(directive)) rewrites.push(...chunk);
+    else rest.push(...chunk);
+  }
+  const access: string[] = [];
+  const denied = [...context.access.chains.map((chain): Denial => ({ when: deniedBy(chain), status: 403 })), ...context.access.denials];
+  denied.forEach((denial, index) => emitCaddyDenial(denial, `apache_denied_${index + 1}`, access, '  '));
+  const responses = access.filter((line) => line.startsWith('  respond'));
+  const changesPath = rewrites.some((line) => /^ {2}(?:rewrite|try_files) /.test(line));
+  // See nginxServer for the order.
+  const route = context.htaccess || changesPath ? [...access, ...rewrites, ...(changesPath ? responses : [])] : [...rewrites, ...access];
+  const indexes = unit.directives.filter((directive) => directive.key === 'directoryindex').flatMap((directive) => directive.args.map((arg) => arg.value));
+  const denials = [...denied, ...context.rewriteDenials];
+  if (denials.some(({ when }) => dependsOnIndex(when, indexes.length > 0 ? indexes : ['index.html', 'index.txt']))) {
+    // file_server serves the index file under the directory's path, so the rules on file names have to see its own.
+    route.push(
+      '  @apache_index {',
+      '    path */',
+      `    file ${(indexes.length > 0 ? indexes : ['index.html', 'index.txt']).map((name) => quoteCaddy(`{path}/${name}`)).join(' ')}`,
+      '  }',
+      '  route @apache_index {',
+      '    rewrite * {file_match.relative}',
+      ...denials.flatMap((denial, index) => {
+        const check: string[] = [];
+        emitCaddyDenial(denial, `apache_index_denied_${index + 1}`, check, '    ');
+        return check;
+      }),
+      '  }'
+    );
+  }
+  return [...site, '  route {', ...[...route, ...rest].map((line) => `  ${line}`), '  }'];
+}
+
+/** Split generated Caddyfile lines into the directives they start with. */
+function topLevelBlocks(lines: readonly string[]): string[][] {
+  const blocks: string[][] = [];
+  for (const line of lines) {
+    if (/^ {2}[^\s}]/.test(line)) blocks.push([line]);
+    else blocks.at(-1)!.push(line);
+  }
+  return blocks;
+}
+
+/** Whether a directory request can pass a test its index file does not, or the other way round. */
+function dependsOnIndex(expr: Expr, indexes: readonly string[]): boolean {
+  if (expr.kind === 'not') return dependsOnIndex(expr.item, indexes);
+  if (expr.kind === 'and' || expr.kind === 'or') return expr.items.some((item) => dependsOnIndex(item, indexes));
+  if (expr.kind !== 'path') return false;
+  if (expr.pattern.endsWith('(?:/|$)') && !indexes.some((index) => expr.pattern.includes(escapeRegex(index)))) return false;
+  // Without another slash or a start anchor the pattern only sees the file name.
+  const slashes = expr.pattern.replace(/\[\^\/[^\]]*\]/g, '');
+  return slashes.slice(1).includes('/') || slashes.startsWith('^') || indexes.some((index) => matchesOrUnsure(expr.pattern, `/${index}`));
 }
 
 function metadataOf(unit: ConversionUnit, context: Context): ServerMetadata {
@@ -233,10 +413,8 @@ function emitScope(
   prelude: string[],
   indent: string
 ): void {
-  const authHandled = emitBasicAuth(directives, context, target, output, indent);
   let conditions: Directive[] = [];
   for (const directive of directives) {
-    if (authHandled.has(directive)) continue;
     if (directive.key === 'rewritecond') {
       conditions.push(directive);
       continue;
@@ -268,8 +446,10 @@ function emitSection(
     return;
   }
   if (['files', 'filesmatch', 'location', 'locationmatch'].includes(section.key)) {
+    const content: string[] = [];
     context.mapped.add(section);
     context.sectionIndex += 1;
+    if (section.block!.children.every((child) => context.mapped.has(child))) return;
     const pattern = sectionRegex(section);
     if (target === 'caddy' && pattern !== undefined && !isRe2Compatible(pattern)) {
       todo(context, section, RE2_REASON);
@@ -277,22 +457,19 @@ function emitSection(
     }
     const name = `apache_path_${context.sectionIndex}`;
     if (target === 'nginx') {
-      const matcher = nginxSectionMatcher(section);
-      output.push(`${indent}location ${matcher} {`);
-      emitScope(section.block!.children, context, target, output, prelude, `${indent}  `);
-      output.push(`${indent}}`);
+      emitScope(section.block!.children, context, target, content, prelude, `${indent}  `);
+      if (content.length === 0) return;
+      output.push(`${indent}location ${nginxSectionMatcher(section)} {`, ...content, `${indent}}`);
     } else {
-      const matcher = caddySectionMatcher(section, name);
-      output.push(`${indent}${matcher.definition}`);
-      output.push(`${indent}route @${name} {`);
-      emitScope(section.block!.children, context, target, output, prelude, `${indent}  `);
-      output.push(`${indent}}`);
+      emitScope(section.block!.children, context, target, content, prelude, `${indent}  `);
+      if (content.length === 0) return;
+      output.push(`${indent}${caddySectionMatcher(section, name).definition}`, `${indent}route @${name} {`, ...content, `${indent}}`);
     }
     return;
   }
-  todo(context, section, 'section has no exact target-server equivalent');
+  if (!context.mapped.has(section)) todo(context, section, 'section has no exact target-server equivalent');
   for (const child of walkDirectives(section.block!.children)) {
-    todo(context, child, `inside unsupported <${section.name}> section`);
+    if (!context.mapped.has(child)) todo(context, child, `inside unsupported <${section.name}> section`);
   }
 }
 
@@ -336,10 +513,6 @@ function emitDirective(
     case 'options':
       emitOptions(directive, context, target, output, indent);
       return;
-    case 'require':
-    case 'deny':
-      emitDeny(directive, context, target, output, indent);
-      return;
     case 'proxypass':
       emitProxyPass(directive, context, target, output, indent);
       return;
@@ -364,14 +537,7 @@ function emitRedirect(directive: Directive, context: Context, target: Target, ou
   const args = directive.args.map((arg) => arg.value);
   let status = 302;
   if (args[0] && redirectStatus(args[0]) !== undefined) status = redirectStatus(args.shift()!)!;
-  if (status === 410 && args.length === 1) {
-    const source = args[0];
-    context.mapped.add(directive);
-    if (target === 'nginx') output.push(`${indent}location ^~ ${quoteNginx(source)} { return 410; }`);
-    else output.push(`${indent}respond ${quoteCaddy(source === '/' ? '/*' : `${source}*`)} 410`);
-    return;
-  }
-  if (args.length < 2) return;
+  if (args.length < 2 || context.mapped.has(directive)) return;
   const [source, destination] = args;
   if (target === 'caddy' && regex && !isRe2Compatible(source)) {
     todo(context, directive, RE2_REASON);
@@ -383,7 +549,9 @@ function emitRedirect(directive: Directive, context: Context, target: Target, ou
   if (target === 'nginx') {
     const pattern = regex ? source : `^${escapeRegex(source)}(.*)$`;
     const targetValue = regex ? nginxReplacement(destination) : `${nginxReplacement(destination)}$1`;
-    output.push(`${indent}location ~ ${quoteNginx(pattern)} {`);
+    // Apache redirects before it checks access, except in .htaccess.
+    const early = hasAccessRules(context) && !context.htaccess && directive.parent?.key === 'virtualhost';
+    output.push(early ? `${indent}if ($uri ~ "${pattern.replace(/(["\\])/g, '\\$1')}") {` : `${indent}location ~ ${quoteNginx(pattern)} {`);
     output.push(`${indent}  return ${status} ${quoteNginx(`${targetValue}${keepsQuery ? '$is_args$args' : ''}`)};`);
     output.push(`${indent}}`);
   } else {
@@ -414,6 +582,21 @@ function emitRewrite(
   if (rule.args.length < 2) {
     todo(context, rule, 'incomplete rewrite rule');
     conditions.forEach((condition) => todo(context, condition, 'condition belongs to an incomplete rewrite rule'));
+    return;
+  }
+  if (context.mapped.has(rule)) return;
+  const denial = rewriteDenial(rule, conditions, {
+    target,
+    htaccess: context.htaccess,
+    section: false,
+    addressReplaced: context.addressReplaced,
+    todo: (directive, reason) => todo(context, directive, reason),
+  });
+  if (denial) {
+    [rule, ...conditions].forEach((directive) => context.mapped.add(directive));
+    context.rewriteDenials.push(denial);
+    if (target === 'caddy') emitCaddyDenial(denial, `apache_forbidden_${context.rewriteDenials.length}`, output, indent);
+    else emitNginxDenial(hasAccessRules(context) ? { ...denial, when: and(not({ kind: 'rewritten' }), denial.when) } : denial, context, output, indent);
     return;
   }
   const flags = rewriteFlags(rule.args[2]?.value);
@@ -448,6 +631,11 @@ function emitRewrite(
     todo(context, rule, missingGroup ? '%N has no matching RewriteCond group' : '%N captures from %{REQUEST_URI} would be sent decoded by nginx');
     return;
   }
+  const internal = rewriteRedirect(rule, flags) === undefined && flags.last;
+  if (internal && hasAccessRules(context) && isInsideSection(rule) && !(target === 'nginx' && isFrontController(rule, conditions, flags))) {
+    [...conditions, rule].forEach((directive) => todo(context, directive, 'an internal rewrite inside a section would skip the access rules of its target'));
+    return;
+  }
   context.mapped.add(rule);
   conditions.forEach((condition) => context.mapped.add(condition));
   if (isFrontController(rule, conditions, flags)) {
@@ -473,6 +661,9 @@ function emitNginxRewrite(
   const raw = rule.args[1].value;
   const capturing = capturingCondition(conditions);
   output.push(`${indent}set ${variable} 1;`);
+  // `last` would also skip the access rules that follow, so a variable ends the rewriting instead.
+  const guarded = hasAccessRules(context) && !isInsideSection(rule);
+  if (guarded) output.push(`${indent}if (${REWRITTEN} = 1) { set ${variable} 0; }`);
   for (const condition of conditions) {
     const names = condition === capturing ? conditionReferences(raw).map((group) => [group, `apache_${id}_cond_${group}`] as const) : [];
     const inverse = nginxInverseCondition(condition, names);
@@ -500,7 +691,13 @@ function emitNginxRewrite(
     // Apache replaces the query when the target has one; a trailing `?` stops nginx from appending the original.
     const suffix = redirect !== undefined && raw.includes('?') && !raw.endsWith('?') && !flags.queryStringAppend ? '?' : '';
     const action = redirect === 301 ? 'permanent' : redirect === 302 || !flags.last ? 'redirect' : 'last';
-    output.push(`${indent}if (${variable} = 1) { rewrite ${quoteNginx(pattern)} ${quoteNginx(`${nginxReplacement(named, requestUri)}${suffix}`)} ${action}; }`);
+    const rewrite = `rewrite ${quoteNginx(pattern)} ${quoteNginx(`${nginxReplacement(named, requestUri)}${suffix}`)}`;
+    if (guarded && action === 'last') {
+      output.push(`${indent}if ($uri !~ ${quoteNginx(pattern)}) { set ${variable} 0; }`);
+      output.push(`${indent}if (${variable} = 1) { ${rewrite}; set ${REWRITTEN} 1; }`);
+    } else {
+      output.push(`${indent}if (${variable} = 1) { ${rewrite} ${action}; }`);
+    }
   }
   if (flags.queryStringAppend) output.push(`${indent}# QSA: nginx preserves and appends the original query string by default.`);
   if (flags.noEscape) todo(context, rule, 'NE has no exact nginx rewrite equivalent; verify redirect escaping');
@@ -511,6 +708,13 @@ function nginxRequestPath(replacement: string, id: string, output: string[], ind
   const name = `apache_${id}_path`;
   if (/%\{REQUEST_URI}/i.test(replacement)) output.push(`${indent}if ($request_uri ~ "^(?<${name}>[^?]*)") { }`);
   return `$${name}`;
+}
+
+function isInsideSection(directive: Directive): boolean {
+  for (let parent = directive.parent; parent; parent = parent.parent) {
+    if (!['virtualhost', 'ifmodule'].includes(parent.key)) return true;
+  }
+  return false;
 }
 
 /** Apache redirects to an absolute URL even without the R flag. */
@@ -767,46 +971,42 @@ function emitOptions(directive: Directive, context: Context, target: Target, out
   }
 }
 
-function emitDeny(directive: Directive, context: Context, target: Target, output: string[], indent: string): void {
-  const values = directive.args.map((arg) => arg.value.toLowerCase());
-  const denied = directive.key === 'require' ? values[0] === 'all' && values[1] === 'denied' : values.includes('all');
-  if (!denied) return;
-  context.mapped.add(directive);
-  output.push(target === 'nginx' ? `${indent}deny all;` : `${indent}respond 403`);
+function isConvertedProxyPass(directive: Directive): boolean {
+  return directive.key === 'proxypass' && Boolean(directive.args[0]?.value) && /^https?:\/\//i.test(directive.args[1]?.value ?? '');
 }
 
-function emitBasicAuth(
-  directives: readonly Directive[],
-  context: Context,
-  target: Target,
-  output: string[],
-  indent: string
-): Set<Directive> {
-  const handled = new Set<Directive>();
-  const type = directives.find((directive) => directive.key === 'authtype' && directive.args[0]?.value.toLowerCase() === 'basic');
-  if (!type) return handled;
-  const name = directives.find((directive) => directive.key === 'authname');
-  const userFile = directives.find((directive) => directive.key === 'authuserfile');
-  const requireUser = directives.find((directive) => directive.key === 'require' && ['valid-user', 'user'].includes(directive.args[0]?.value.toLowerCase()));
-  for (const directive of [type, name, userFile, requireUser]) {
-    if (directive) handled.add(directive);
+function proxiedRequests(unit: ConversionUnit): Expr {
+  let proxied: Expr = FALSE;
+  // The first ProxyPass that covers a path wins.
+  for (const directive of [...walkDirectives(unit.directives)].reverse()) {
+    const covered: Expr = { kind: 'path', pattern: prefixRegex(directive.args[0]?.value ?? '') };
+    if (isConvertedProxyPass(directive)) proxied = or(covered, proxied);
+    else if (isProxyException(directive)) proxied = and(not(covered), proxied);
   }
-  if (target === 'nginx' && userFile && requireUser) {
-    handled.forEach((directive) => context.mapped.add(directive));
-    output.push(`${indent}auth_basic ${quoteNginx(name?.args.map((arg) => arg.value).join(' ') ?? 'Restricted')};`);
-    output.push(`${indent}auth_basic_user_file ${quoteNginx(userFile.args[0]?.value ?? '')};`);
-  } else {
-    handled.forEach((directive) => todo(context, directive, target === 'caddy'
-      ? 'Caddy basic_auth needs inline bcrypt/argon2 hashes; an Apache password file cannot be referenced'
-      : 'basic auth needs AuthUserFile and Require valid-user'));
+  return proxied;
+}
+
+function isProxyException(directive: Directive): boolean {
+  return directive.key === 'proxypass' && directive.args[1]?.value === '!' && directive.args[0].value.startsWith('/');
+}
+
+/** `ProxyPass /path !` keeps a path away from the upstream; the site's own files answer it. */
+function emitProxyException(directive: Directive, context: Context, target: Target, output: string[], indent: string): void {
+  context.mapped.add(directive);
+  const path = directive.args[0].value;
+  const paths = path.endsWith('/') ? [path] : [`${path}/`, path];
+  for (const covered of paths) {
+    const below = covered.endsWith('/');
+    if (target === 'nginx') output.push(`${indent}location ${below ? '^~' : '='} ${quoteNginx(covered)} { }`);
+    else output.push(`${indent}handle ${quoteCaddy(below ? `${covered}*` : covered)} {`, `${indent}  file_server`, `${indent}}`);
   }
-  return handled;
 }
 
 function emitProxyPass(directive: Directive, context: Context, target: Target, output: string[], indent: string): void {
-  const source = directive.args[0]?.value;
-  const destination = directive.args[1]?.value;
-  if (!source || !destination || !/^https?:\/\//i.test(destination)) return;
+  if (isProxyException(directive)) emitProxyException(directive, context, target, output, indent);
+  if (!isConvertedProxyPass(directive)) return;
+  const source = directive.args[0].value;
+  const destination = directive.args[1].value;
   context.mapped.add(directive);
   const path = /^https?:\/\/[^/]*(\/.*)?$/i.exec(destination)?.[1];
   // Without a trailing slash Apache maps the path itself and everything below it, but not longer names.
@@ -836,24 +1036,17 @@ function emitProxyPass(directive: Directive, context: Context, target: Target, o
   }
 }
 
-/** The URL-path regex of a `*Match`, `~` or wildcard <Files> section, or undefined for a literal section. */
+/** The URL-path regex of a `*Match`, `~` or wildcard section, or undefined for a literal section. */
 function sectionRegex(section: Directive): string | undefined {
   const tilde = section.args[0]?.value === '~';
   if (!tilde && !section.key.endsWith('match')) {
     const name = section.args[0]?.value ?? '';
-    return section.key === 'files' && /[*?]/.test(name) ? `/${globRegex(name)}$` : undefined;
+    if (!isGlob(name)) return undefined;
+    return section.key === 'files' ? `/${globRegex(name)}$` : `^${globRegex(name)}$`;
   }
   const pattern = section.args[tilde ? 1 : 0]?.value ?? '.*';
   // <Files> patterns match the file name alone, which starts after a slash in the URL path.
   return section.key.startsWith('files') ? pattern.replace(PATTERN_TOKEN, (token) => token === '^' ? '/' : token) : pattern;
-}
-
-function globRegex(glob: string): string {
-  return glob.replace(/\[([!^]?)([^\]]+)\]|[^]/g, (token, negation: string | undefined, characters: string | undefined) => {
-    if (characters) return `[${negation ? '^' : ''}${characters}]`;
-    if (token === '*') return '[^/]*';
-    return token === '?' ? '[^/]' : escapeRegex(token);
-  });
 }
 
 function nginxSectionMatcher(section: Directive): string {
@@ -958,8 +1151,4 @@ function quoteCaddy(value: string): string {
   // Inside double quotes Caddy only unescapes \", so a doubled backslash would stay doubled.
   if (value.includes('\\') && !value.includes('`')) return `\`${value}\``;
   return `"${value.replaceAll('"', '\\"')}"`;
-}
-
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
