@@ -11,9 +11,10 @@
   ],
   "repository": {
     "comment": {
-      "match": "^\\s*(#).*$",
-      "name": "comment.line.number-sign.apacheconf",
-      "captures": { "1": { "name": "punctuation.definition.comment.apacheconf" } }
+      "begin": "^\\s*(#)",
+      "beginCaptures": { "1": { "name": "punctuation.definition.comment.apacheconf" } },
+      "end": "(?<![\\\\\\n])$",
+      "name": "comment.line.number-sign.apacheconf"
     },
     "section-open": {
       "begin": "^\\s*(<)([A-Za-z][A-Za-z0-9_]*)",
@@ -21,7 +22,7 @@
         "1": { "name": "punctuation.definition.tag.begin.apacheconf" },
         "2": { "name": "entity.name.tag.section.apacheconf" }
       },
-      "end": "(>)\\s*$|$",
+      "end": "(>)\\s*$|(?<![\\\\\\n])$",
       "endCaptures": { "1": { "name": "punctuation.definition.tag.end.apacheconf" } },
       "patterns": [{ "include": "#values" }]
     },
@@ -36,20 +37,21 @@
     "rewrite": {
       "begin": "^\\s*([Rr][Ee][Ww][Rr][Ii][Tt][Ee](?:[Rr][Uu][Ll][Ee]|[Cc][Oo][Nn][Dd]))\\b",
       "beginCaptures": { "1": { "name": "keyword.other.directive.rewrite.apacheconf" } },
-      "end": "(?<!\\\\)$",
+      "end": "(?<![\\\\\\n])$",
       "patterns": [
-        { "match": "\\[[A-Za-z0-9_=,:!%{}./*\\- ]*\\]\\s*$", "name": "constant.other.flags.rewrite.apacheconf" },
+        { "match": "\\[[A-Za-z0-9_=,:!%{}./*\\- ]*\\](?=\\s*$)", "name": "constant.other.flags.rewrite.apacheconf" },
         { "include": "#values" }
       ]
     },
     "directive": {
       "begin": "^\\s*([A-Za-z][A-Za-z0-9_]*)\\b",
       "beginCaptures": { "1": { "name": "keyword.other.directive.apacheconf" } },
-      "end": "(?<!\\\\)$",
+      "end": "(?<![\\\\\\n])$",
       "patterns": [{ "include": "#values" }]
     },
     "values": {
       "patterns": [
+        { "match": "\\\\[\"']", "name": "constant.character.escape.apacheconf" },
         { "include": "#string-double" },
         { "include": "#string-single" },
         { "include": "#variable" },
@@ -68,18 +70,23 @@
     },
     "string-double": {
       "begin": "\"",
-      "end": "\"|(?<!\\\\)$",
+      "end": "\"|(?<![\\\\\\n])$",
       "name": "string.quoted.double.apacheconf",
       "patterns": [
         { "match": "\\\\[\"\\\\]", "name": "constant.character.escape.apacheconf" },
+        { "match": "\\\\$", "name": "constant.character.escape.line-continuation.apacheconf" },
         { "include": "#variable" }
       ]
     },
     "string-single": {
       "begin": "'",
-      "end": "'|(?<!\\\\)$",
+      "end": "'|(?<![\\\\\\n])$",
       "name": "string.quoted.single.apacheconf",
-      "patterns": [{ "include": "#variable" }]
+      "patterns": [
+        { "match": "\\\\['\\\\]", "name": "constant.character.escape.apacheconf" },
+        { "match": "\\\\$", "name": "constant.character.escape.line-continuation.apacheconf" },
+        { "include": "#variable" }
+      ]
     }
   }
 }

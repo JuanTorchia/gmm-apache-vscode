@@ -6,6 +6,8 @@ All notable changes to this extension are documented here. The format follows [K
 
 ### Fixed
 
+- Highlighting continues after a trailing `\` in directives, `RewriteRule`, strings, section tags and comments, as httpd reads them. The next line was colored as a new directive.
+- `\'` inside a single-quoted string no longer ends it, and `\"` or `\'` outside a string no longer starts one.
 - Converted nginx and Caddy configs no longer open paths Apache blocks. Access rules are now checked before the target picks a location or route, in the order Apache merges `<Directory>`, `<Files>`, `<Location>` and `<If>`, so a `<FilesMatch>`, another `<Location>` or a `ProxyPass` cannot bypass them.
 - `Require ip`, `Require local`, `Require method`, `<RequireAll>`, `<RequireAny>`, `<RequireNone>`, `<Limit>`, `<LimitExcept>`, `AllowMethods`, `Order`/`Allow`/`Deny` with addresses, `<Directory>` below the document root, wildcards in `<Location>`, `Redirect 403` and `RewriteRule [F]`/`[G]` are converted instead of dropped. Sections outside the `<VirtualHost>` in the same file apply to it too.
 - A restriction the target cannot express, such as `Require host`, an `<If>` condition or a password file in Caddy, now denies the requests it covers and leaves a `TODO`. Before, only the `TODO` was left and the path was served.
