@@ -31,6 +31,7 @@ All notable changes to this extension are documented here. The format follows [K
 ### Changed
 
 - Document the public quality evidence and stable release policy: changes accumulate on `main`, releases are limited to Mondays and at most one per week, CI, CodeQL, tests, the real-world Apache corpus, and upstream drift checks must pass, and only a disclosed CVE or critical crash may bypass the cadence. No pre-release channel is configured.
+- New extension icon, part of the shared GMM icon set.
 
 ### Security
 

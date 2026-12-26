@@ -1,13 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <rect width="128" height="128" rx="16" fill="#1a1a2e"/>
-  <!-- Nested sections: <VirtualHost> <Directory> </Directory> </VirtualHost> -->
-  <text x="14" y="30" font-family="monospace" font-size="15" font-weight="bold" fill="#f28c38">&lt;vhost&gt;</text>
-  <rect x="22" y="38" width="76" height="34" rx="6" fill="#3a1f2b" stroke="#f28c38" stroke-width="3"/>
-  <rect x="30" y="47" width="36" height="5" rx="2.5" fill="#f28c38"/>
-  <rect x="30" y="58" width="52" height="5" rx="2.5" fill="#f28c38" opacity="0.55"/>
-  <text x="14" y="92" font-family="monospace" font-size="15" font-weight="bold" fill="#f28c38">&lt;/vhost&gt;</text>
-  <!-- Lint check -->
-  <circle cx="100" cy="98" r="14" fill="#1a1a2e" stroke="#f28c38" stroke-width="4"/>
-  <path d="M93 98 l5 5 l9 -10" fill="none" stroke="#f28c38" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="14" y="118" font-family="monospace" font-size="13" font-weight="bold" fill="#f28c38">httpd</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img"><title>Apache Config for VS Code</title><path d="M31 11h66l20 20v15h-7c-9 0-14 7-14 18s5 18 14 18h7v15l-20 20H31L11 97V82h7c9 0 14-7 14-18s-5-18-14-18h-7V31Z" fill="#7361E5"/><g fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"><path d="M41 43h30M57 64h30M41 85h30"/></g></svg>
