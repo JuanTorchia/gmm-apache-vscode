@@ -11,8 +11,6 @@ interface LineLayout {
   depth?: number;
   /** Continuation lines (after a trailing `\`) are left exactly as they are. */
   frozen: boolean;
-  /** The line ends with `\`: its trailing whitespace is kept. */
-  keepTrailing: boolean;
 }
 
 /**
@@ -48,13 +46,15 @@ function formatLine(line: string, layout: LineLayout, unit: string): string {
   if (layout.frozen) return line;
   const carriageReturn = line.endsWith('\r') ? '\r' : '';
   const body = carriageReturn ? line.slice(0, -1) : line;
-  const content = layout.keepTrailing ? body.trimStart() : body.trim();
+  const trimmed = body.trim();
+  // Without the whitespace after it, a trailing backslash would start to continue the line.
+  const content = trimmed.endsWith('\\') ? body.trimStart() : trimmed;
   if (content === '' || layout.depth === undefined) return content + carriageReturn;
   return unit.repeat(layout.depth) + content + carriageReturn;
 }
 
 function analyze(text: string, lineCount: number): LineLayout[] {
-  const layout: LineLayout[] = Array.from({ length: lineCount }, () => ({ frozen: false, keepTrailing: false }));
+  const layout: LineLayout[] = Array.from({ length: lineCount }, () => ({ frozen: false }));
   let depth = 0;
   for (const line of splitLines(text)) {
     const first = line.words[0]?.text ?? '';
@@ -62,7 +62,6 @@ function analyze(text: string, lineCount: number): LineLayout[] {
     const opens = !line.comment && !closes && first.startsWith('<') && first.length > 1 && !line.words[0].quoted;
     if (closes) depth = Math.max(0, depth - 1);
     layout[line.firstLine].depth = depth;
-    for (let i = line.firstLine; i < line.lastLine; i++) layout[i].keepTrailing = true;
     for (let i = line.firstLine + 1; i <= line.lastLine; i++) layout[i].frozen = true;
     if (opens) depth++;
   }

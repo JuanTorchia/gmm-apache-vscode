@@ -30,7 +30,7 @@ export function provideCompletions(
   const section = enclosingSection(document.directives, position);
   const context = new ContextResolver(catalog, document).contextInside(section);
   if (context.opaque) return [];
-  const statement = textBefore.replace(/\\[ \t]*\r?\n/g, ' ').trimStart();
+  const statement = textBefore.replace(/\\\r?\n/g, '').trimStart();
 
   if (/^<\/[A-Za-z]*$/.test(statement)) return section ? [closingItem(section)] : [];
   if (/^<?[A-Za-z0-9_]*$/.test(statement)) return directiveItems(catalog, context, document.htaccess, statement.startsWith('<'));

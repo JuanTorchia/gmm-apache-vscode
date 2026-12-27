@@ -6,6 +6,8 @@ All notable changes to this extension are documented here. The format follows [K
 
 ### Fixed
 
+- A backslash followed by spaces or tabs no longer continues the line, as in httpd. A comment ending that way hid the next directive, so conversions dropped a `Require all denied` without a `TODO` and nginx and Caddy served the file. **Format Document** keeps those spaces, since removing them would turn the backslash into a continuation.
+- Continued lines are joined without adding a space, as httpd does, so a `<FilesMatch>` pattern split over two lines keeps matching after conversion.
 - Highlighting continues after a trailing `\` in directives, `RewriteRule`, strings, section tags and comments, as httpd reads them. The next line was colored as a new directive.
 - `\'` inside a single-quoted string no longer ends it, and `\"` or `\'` outside a string no longer starts one.
 - Converted nginx and Caddy configs no longer open paths Apache blocks. Access rules are now checked before the target picks a location or route, in the order Apache merges `<Directory>`, `<Files>`, `<Location>` and `<If>`, so a `<FilesMatch>`, another `<Location>` or a `ProxyPass` cannot bypass them.

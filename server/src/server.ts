@@ -34,6 +34,7 @@ import { provideHover } from './hover/hoverProvider';
 import { provideDefinition } from './navigation/definitionProvider';
 import { provideDocumentLinks } from './navigation/documentLinkProvider';
 import { createPathResolver, uriToPath } from './navigation/pathResolver';
+import { isContinued } from './parser/lines';
 import { parseApache } from './parser/parser';
 import { DEFAULT_SETTINGS, parseServerSettings, ServerSettings } from './settings';
 import { provideSymbols } from './symbols/symbolsProvider';
@@ -99,7 +100,7 @@ connection.onCompletion((params): CompletionItem[] => {
   const ast = astCache.get(params.textDocument.uri);
   if (!settings.completionEnabled || !doc || !ast) return [];
   let firstLine = params.position.line;
-  while (firstLine > 0 && /\\[ \t]*\r?$/.test(lineText(doc, firstLine - 1))) firstLine--;
+  while (firstLine > 0 && isContinued(lineText(doc, firstLine - 1))) firstLine--;
   const textBefore = doc.getText().slice(doc.offsetAt({ line: firstLine, character: 0 }), doc.offsetAt(params.position));
   return provideCompletions(ast, getCatalog(), params.position, textBefore);
 });

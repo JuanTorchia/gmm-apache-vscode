@@ -24,6 +24,16 @@ describe('line splitting', () => {
     expect(line.lastLine).toBe(1);
   });
 
+  it('does not continue after a backslash followed by whitespace', () => {
+    expect(words('# note \\  \nRequire all denied')).toEqual([['## note \\'], ['Require', 'all', 'denied']]);
+    expect(words('Require all denied \\\t\r\nListen 80')).toEqual([['Require', 'all', 'denied', '\\'], ['Listen', '80']]);
+  });
+
+  it('joins continued lines without adding a space', () => {
+    expect(words('Require all de\\\nnied')).toEqual([['Require', 'all', 'denied']]);
+    expect(words('<FilesMatch "\\.(env|\\\r\nbak)$">')).toEqual([['<FilesMatch', '\\.(env|bak)$', '>']]);
+  });
+
   it('handles CRLF line endings', () => {
     expect(words('Listen 80\r\nListen 443\r\n')).toEqual([['Listen', '80'], ['Listen', '443']]);
   });
