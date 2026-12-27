@@ -10,6 +10,12 @@ function convert(text: string, target: typeof CONVERT_TO_NGINX | typeof CONVERT_
 }
 
 describe('Apache config converter', () => {
+  it.each([CONVERT_TO_NGINX, CONVERT_TO_CADDY] as const)('keeps denying after a comment that ends in a backslash and a space (%s)', (target) => {
+    const section = (comment: string): string => `<Files ".env">\n${comment}Require all denied\n</Files>\n`;
+    expect(convert(section('# secrets \\ \n'), target)).toBe(convert(section(''), target));
+    expect(convert(section(''), target)).toMatch(/403|deny all/);
+  });
+
   it('maps the documented .htaccess subset and preserves unsupported directives as TODOs', () => {
     const source = `
 Options -Indexes

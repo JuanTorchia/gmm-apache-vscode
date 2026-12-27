@@ -1,5 +1,6 @@
 import { getCatalog } from '../../server/src/catalog/catalog';
 import { enclosingSection, provideCompletions } from '../../server/src/completion/completionProvider';
+import { isContinued } from '../../server/src/parser/lines';
 import { parseApache } from '../../server/src/parser/parser';
 
 /** Completes at the `|` marker. */
@@ -65,6 +66,13 @@ describe('value completion', () => {
     const clean = text.replace('|', '');
     const items = provideCompletions(parseApache(clean, 'file:///a/apache2.conf'), getCatalog(), { line: 2, character: 6 }, clean.slice(clean.indexOf('RewriteRule'), offset));
     expect(labels(items)).toContain('L');
+  });
+
+  it('starts a new directive after a backslash followed by whitespace', () => {
+    const text = 'Listen 80\nServerName a \\ \nRewr';
+    const items = provideCompletions(parseApache(text, 'file:///a/apache2.conf'), getCatalog(), { line: 2, character: 4 }, 'Rewr');
+    expect(labels(items)).toContain('RewriteRule');
+    expect(['a \\', 'a \\\r', 'a \\ ', 'a \\\t\r', 'a'].map(isContinued)).toEqual([true, true, false, false, false]);
   });
 });
 

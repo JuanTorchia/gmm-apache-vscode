@@ -10,7 +10,7 @@ export interface LogicalLine {
   readonly lastLine: number;
   /** True for `#` comment lines. */
   readonly comment: boolean;
-  /** Raw text of the logical line with continuations joined by a space. */
+  /** Raw text of the logical line with continuations joined. */
   readonly text: string;
   /** Set when a quoted word reaches the end of the line without its closing quote. */
   readonly unterminatedQuote?: Range;
@@ -22,11 +22,16 @@ interface Segment {
   readonly text: string;
 }
 
-const CONTINUATION = /\\[ \t]*$/;
+const CONTINUATION = /\\\r?$/;
+
+/** True when httpd joins the next line: the backslash must be the last character before the line break. */
+export function isContinued(line: string): boolean {
+  return CONTINUATION.test(line);
+}
 
 /**
  * Splits Apache configuration text the way `ap_cfg_getline` and `ap_getword_conf`
- * do: a trailing backslash joins the next line, `#` starts a comment only as the
+ * do: a trailing backslash joins the next line without adding a space, `#` starts a comment only as the
  * first character of a line, words are separated by whitespace and grouped by
  * double or single quotes. A `#` after a directive is an ordinary argument.
  */
@@ -38,7 +43,7 @@ export function splitLines(text: string): LogicalLine[] {
     let line = index;
     for (;;) {
       const body = physical[line];
-      const continued = CONTINUATION.test(body) && line + 1 < physical.length;
+      const continued = isContinued(body) && line + 1 < physical.length;
       segments.push({ line, start: 0, text: continued ? body.replace(CONTINUATION, '') : body });
       if (!continued) break;
       line++;
@@ -52,8 +57,7 @@ export function splitLines(text: string): LogicalLine[] {
 
 function buildLine(segments: readonly Segment[]): LogicalLine | undefined {
   const chars: { ch: string; pos: Position }[] = [];
-  segments.forEach((segment, i) => {
-    if (i > 0) chars.push({ ch: ' ', pos: { line: segment.line, character: 0 } });
+  segments.forEach((segment) => {
     for (let c = 0; c < segment.text.length; c++) chars.push({ ch: segment.text[c], pos: { line: segment.line, character: c } });
   });
   let offset = 0;

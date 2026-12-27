@@ -95,6 +95,14 @@ describe('highlighting', () => {
     expect(await scoped(['# off \\', 'ServerName a.test', 'ServerName b.test'], 'comment.line.number-sign.apacheconf')).toEqual(['# off \\', 'ServerName a.test', '']);
   });
 
+  it('does not continue after a backslash followed by whitespace', async () => {
+    const lines = ['# off \\ ', 'ServerName a.test \\\t', 'RewriteRule ^a$ \\ ', 'Define a "open \\ ', '<If "true" \\ ', 'ServerName b.test'];
+    expect(await scoped(lines, 'comment.line.number-sign.apacheconf')).toEqual(['# off \\ ', '', '', '', '', '']);
+    expect(await scoped(lines, DIRECTIVE)).toEqual(['', 'ServerName', '', 'Define', '', 'ServerName']);
+    expect(await scoped(lines, 'keyword.other.directive.rewrite.apacheconf')).toEqual(['', '', 'RewriteRule', '', '', '']);
+    expect(await scoped(lines, 'constant.character.escape.line-continuation.apacheconf')).toEqual(['', '', '', '', '', '']);
+  });
+
   it('keeps escaped quotes inside or outside a string', async () => {
     const lines = ["Header set X-A 'it\\'s fine' always", 'SetEnvIf Referer \\"x y', 'Header set X-B "a \\" b" always'];
     expect(await scoped(lines, SINGLE)).toEqual(["'it\\'s fine'", '', '']);

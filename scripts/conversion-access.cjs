@@ -77,6 +77,8 @@ const CASES = [
   { name: 'file opened by name, not by directory', config: `<Directory "/configs/site">\n${deny}\n</Directory>\n<FilesMatch "public">\nRequire all granted\n</FilesMatch>\n<Files "s.txt">\nRequire all granted\n</Files>` },
   { name: 'file regexes', config: `<FilesMatch "^\\.(env|ht)">\n${deny}\n</FilesMatch>\n<FilesMatch "bak$|^secret">\n${deny}\n</FilesMatch>` },
   { name: 'file regex with lookahead', loose: ['caddy'], config: `<FilesMatch "^(?!index\\.php$).*\\.php$">\n${deny}\n</FilesMatch>` },
+  { name: 'backslash and space before a rule', config: `<Files ".env">\n# secrets \\ \n${deny}\n</Files>` },
+  { name: 'continued file regex', config: `<FilesMatch "\\.(env|\\\nbak)$">\n${deny}\n</FilesMatch>` },
   { name: 'index file', config: `<Files "index.html">\n${deny}\n</Files>` },
   { name: 'index file of a location', config: `<Location "/private/index.html">\n${deny}\n</Location>` },
   { name: 'location opens a denied file', config: `<Location "/public">\nRequire all granted\n</Location>\n<Files "x.bak">\n${deny}\n</Files>\n<LocationMatch "^/(sub|priv)">\n${deny}\n</LocationMatch>\n<Location "/private/open">\nRequire all granted\n</Location>` },

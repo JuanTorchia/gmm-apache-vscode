@@ -39,8 +39,13 @@ describe('formatter', () => {
   });
 
   it('leaves continuation lines untouched', () => {
-    const input = '<VirtualHost *:80>\nRewriteRule ^a$ \\   \n      /b \\\n  [L]\n</VirtualHost>';
-    expect(formatText(input, SPACES)).toBe('<VirtualHost *:80>\n    RewriteRule ^a$ \\   \n      /b \\\n  [L]\n</VirtualHost>');
+    const input = '<VirtualHost *:80>\nRewriteRule ^a$ \\\n      /b \\\n  [L]\n</VirtualHost>';
+    expect(formatText(input, SPACES)).toBe('<VirtualHost *:80>\n    RewriteRule ^a$ \\\n      /b \\\n  [L]\n</VirtualHost>');
+  });
+
+  it('keeps whitespace after a trailing backslash, which would become a continuation without it', () => {
+    const input = '<Files .env>\n# secrets \\  \nRequire all denied\n#   crlf \\\t\r\nListen 80   \n</Files>\n';
+    expect(formatText(input, SPACES)).toBe('<Files .env>\n    # secrets \\  \n    Require all denied\n    #   crlf \\\t\r\n    Listen 80\n</Files>\n');
   });
 
   it('never goes negative on stray closing tags and uses tabs when asked', () => {
