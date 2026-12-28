@@ -4,40 +4,50 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-28
+
+If you deployed an nginx or Caddy config converted with an earlier version, convert it again and compare the access rules. Some conversions served files that Apache blocks.
+
 ### Fixed
 
-- A backslash followed by spaces or tabs no longer continues the line, as in httpd. A comment ending that way hid the next directive, so conversions dropped a `Require all denied` without a `TODO` and nginx and Caddy served the file. **Format Document** keeps those spaces, since removing them would turn the backslash into a continuation.
-- Continued lines are joined without adding a space, as httpd does, so a `<FilesMatch>` pattern split over two lines keeps matching after conversion.
-- Highlighting continues after a trailing `\` in directives, `RewriteRule`, strings, section tags and comments, as httpd reads them. The next line was colored as a new directive.
+#### Access rules in nginx and Caddy conversions
+
+- Converted configs no longer open paths Apache blocks. Access rules are checked before the target picks a location or route, in the order Apache merges `<Directory>`, `<Files>`, `<Location>` and `<If>`, so a `<FilesMatch>`, another `<Location>` or a `ProxyPass` cannot bypass them.
+- These rules are now converted instead of dropped:
+  - `Require ip`, `Require local`, `Require method`, `<RequireAll>`, `<RequireAny>` and `<RequireNone>`
+  - `<Limit>`, `<LimitExcept>`, `AllowMethods`, and `Order`/`Allow`/`Deny` with addresses
+  - `<Directory>` below the document root and wildcards in `<Location>`
+  - `Redirect 403` and `RewriteRule` with `[F]` or `[G]`
+- Sections outside the `<VirtualHost>` in the same file apply to it too.
+- A restriction the target cannot express, such as `Require host`, an `<If>` condition or a password file in Caddy, now denies the requests it covers and leaves a `TODO`. Before, the path was served.
+- Deny rules with wildcards, such as `<Files "*.sql">` and `<Files ".ht*">`, and regex deny rules in Caddy, such as `<FilesMatch "\.env$">`, now match the files they name.
+- `<Files ~ "regex">` and `<Location ~ "regex">` convert as regexes instead of a path named `~`. A `^` in a `<Files ~>` or `<FilesMatch>` pattern matches the start of the file name, so `^\.ht` protects `.htpasswd`.
+
+#### Proxies and redirects in conversions
+
+- `ProxyPass /app http://backend` maps `/app` and `/app/...` and removes the prefix, without catching `/application`. `ProxyPass /api/ http://backend/` removes the prefix in Caddy. In Caddy, a target with its own path gets a `TODO`.
+- `ProxyPass /path !` keeps that path away from the upstream, and a converted Caddy site with a `ProxyPass` still serves its other files.
+- Redirects keep the request query as Apache does, and nginx redirects with `%{REQUEST_URI}` send it only once.
+- A `RewriteRule` with status 303, 307 or 308 only applies to paths that match its pattern, and an absolute target without the `R` flag redirects in Caddy.
+- `%1` in a redirect target uses the capture from its `RewriteCond` instead of an unrelated `$1`. A `%N` without a matching group becomes a `TODO`.
+- `RewriteCond %{REQUEST_URI}` is tested in nginx against the path alone, so a query string no longer changes the result.
+- Regexes that Caddy does not support, such as lookaround and backreferences, become a `TODO` instead of a Caddyfile that does not load.
+
+#### Line continuations and highlighting
+
+- A backslash followed by spaces or tabs no longer continues the line, as in httpd. A comment ending that way hid the next directive, so a conversion could drop a `Require all denied` without a `TODO`.
+- Continued lines are joined without adding a space, so a `<FilesMatch>` pattern split over two lines keeps matching after conversion.
+- Highlighting continues after a trailing `\` in directives, `RewriteRule`, strings, section tags and comments. The next line was colored as a new directive.
 - `\'` inside a single-quoted string no longer ends it, and `\"` or `\'` outside a string no longer starts one.
-- Converted nginx and Caddy configs no longer open paths Apache blocks. Access rules are now checked before the target picks a location or route, in the order Apache merges `<Directory>`, `<Files>`, `<Location>` and `<If>`, so a `<FilesMatch>`, another `<Location>` or a `ProxyPass` cannot bypass them.
-- `Require ip`, `Require local`, `Require method`, `<RequireAll>`, `<RequireAny>`, `<RequireNone>`, `<Limit>`, `<LimitExcept>`, `AllowMethods`, `Order`/`Allow`/`Deny` with addresses, `<Directory>` below the document root, wildcards in `<Location>`, `Redirect 403` and `RewriteRule [F]`/`[G]` are converted instead of dropped. Sections outside the `<VirtualHost>` in the same file apply to it too.
-- A restriction the target cannot express, such as `Require host`, an `<If>` condition or a password file in Caddy, now denies the requests it covers and leaves a `TODO`. Before, only the `TODO` was left and the path was served.
-- `ProxyPass /path !` keeps that path away from the upstream.
-- Regex deny rules keep working in converted Caddyfiles. Backslashes were written twice, so `<FilesMatch "\.env$">` with `Require all denied` never matched and the file was served.
-- `<Files ~ "regex">` and `<Location ~ "regex">` convert as regexes instead of a file or path named `~`, and a `^` in a `<Files ~>` or `<FilesMatch>` pattern matches the start of the file name, so `^\.ht` still protects `.htpasswd`.
-- Redirects to nginx with `%{REQUEST_URI}` send the query once, using `return` where possible, and `%1` in a target becomes a named capture of its `RewriteCond` instead of an unrelated `$1`. A `%N` without a matching group is left as a `TODO`.
-- Converted redirects keep the request query as Apache does, a 303, 307 or 308 `RewriteRule` only applies to paths that match its pattern, and an absolute target without the `R` flag redirects in Caddy.
-- `ProxyPass /api/ http://backend/` removes the prefix in Caddy with `handle_path`. A target with its own path gets a `TODO`.
-- Wildcards in `<Files "*.sql">` and `<Files ".ht*">` keep matching after conversion. nginx took `*` literally and served the denied files, and Caddy missed them in subdirectories.
-- `ProxyPass /app http://backend` without a trailing slash maps `/app` and `/app/...` and removes the prefix in nginx and Caddy, without catching `/application`. A converted Caddy site with a `ProxyPass` still serves its other files.
-- `RewriteCond %{REQUEST_URI}` is tested in nginx against the path alone, so a request with a query no longer changes the result.
-- Regexes with lookaround, backreferences or other syntax RE2 rejects become a `TODO` for Caddy instead of a Caddyfile that does not load.
-- **Format Document** leaves files that are not Apache configs alone, such as nginx, Dovecot, supervisor or Logstash files, as diagnostics already did.
 
-### Tests
+#### Formatting
 
-- `npm run converter:validate` serves about 50 access control cases with Apache, nginx and Caddy, and fails when a converted config answers a request Apache rejects.
-- `npm run converter:validate` now runs in CI, loads every converted Caddyfile with `caddy validate` instead of `caddy adapt`, and compares live responses of Apache with the converted nginx and Caddy configs for deny, redirect and `ProxyPass` cases.
+- **Format Document** leaves files that are not Apache configs alone, such as nginx, Dovecot, supervisor or Logstash files.
+- **Format Document** keeps spaces after a trailing backslash, since removing them would turn the backslash into a continuation.
 
 ### Changed
 
-- Document the public quality evidence and stable release policy: changes accumulate on `main`, releases are limited to Mondays and at most one per week, CI, CodeQL, tests, the real-world Apache corpus, and upstream drift checks must pass, and only a disclosed CVE or critical crash may bypass the cadence. No pre-release channel is configured.
-- New extension icon, part of the shared GMM icon set.
-
-### Security
-
-- Update transitive `parse5` and `semver` resolutions to versions that address current npm audit advisories.
+- New extension icon, shared with the other GMM extensions.
 
 ## [0.3.5] - 2026-12-21
 
@@ -124,7 +134,8 @@ All notable changes to this extension are documented here. The format follows [K
 - Formatter that only re-indents and never adds or removes lines.
 - Snippets for HTTP and HTTPS virtual hosts, HTTPS redirects, reverse proxies, directories and front-controller rewrites.
 
-[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.2...v0.3.3
