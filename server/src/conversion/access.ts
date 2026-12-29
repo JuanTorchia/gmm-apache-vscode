@@ -24,6 +24,22 @@ export interface AccessStep {
   readonly credentials?: Credentials;
 }
 
+/** Requests a FastCGI server answers. */
+export interface FastCgiHandler {
+  readonly when: Expr;
+  /** `unix:/path` or `host:port`. */
+  readonly server: string;
+}
+
+/** What runs scripts. A target without the handler would send their source instead. */
+export interface ScriptPolicy {
+  readonly fastCgi: readonly FastCgiHandler[];
+  /** Every request a script may answer, including those of `fastCgi`. */
+  readonly scripts: Expr;
+  /** The same requests, including those a ProxyPass takes. */
+  readonly anyScript: Expr;
+}
+
 /** Who may request what, as tests the target can run before it picks a location. */
 export interface AccessPolicy {
   /** Sections in merge order, for `Require` and for `Order`/`Allow`/`Deny`: a request has to pass both. */
@@ -68,6 +84,18 @@ interface Scope {
   readonly lists: readonly (readonly Directive[])[];
 }
 
+/** `scripts` are the requests a handler may run; `files` the ones it runs for sure. */
+interface HandlerRule {
+  readonly scope: Scope;
+  /** SetHandler wins over the handlers chosen by file extension. */
+  readonly forced: boolean;
+  readonly scripts: Expr;
+  readonly files: Expr;
+  readonly server?: string;
+  /** Set for a rule that turns a handler off. */
+  readonly off?: boolean;
+}
+
 interface Rule {
   readonly scope: Scope;
   readonly denied: Expr;
@@ -85,6 +113,10 @@ const REQUIRE_KEYS = ['require', 'requireall', 'requireany', 'requirenone'];
 const COMPAT_KEYS = ['order', 'allow', 'deny'];
 const LOADED_MODULES = ['access_compat', 'auth_basic', 'authn_core', 'authn_file', 'authz_core', 'authz_host', 'authz_user', 'rewrite', 'version'];
 const DENIED = 'access is denied instead';
+const CLOSED = 'its requests are answered with 501 instead';
+/** PHP and CGI sources by file name, since another file may hold their handler. */
+const SCRIPT_FILE: Expr = { kind: 'path', pattern: '\\.(?:[Pp][Hh](?:[Pp][0-9Ss]?|[Tt][Mm][Ll]|[Aa][Rr])|[Ff]?[Cc][Gg][Ii])$' };
+const EXEC_CGI_FILE: Expr = { kind: 'path', pattern: '\\.(?:cgi|fcgi|pl|py|rb|sh)$' };
 const CADDY_LOGIN = 'Caddy basic_auth needs inline bcrypt/argon2 hashes; an Apache password file cannot be referenced';
 /** Requests with some valid user; only the target can check the password. */
 const LOGIN: Expr = { kind: 'text', subject: 'user', pattern: '' };
@@ -97,11 +129,15 @@ export function deniedBy(steps: readonly AccessStep[]): Expr {
   );
 }
 
-export function accessPolicy(request: AccessRequest): AccessPolicy {
-  return new AccessCollector(request).policy();
+export function sitePolicies(request: AccessRequest): { readonly access: AccessPolicy; readonly scripts: ScriptPolicy } {
+  const collector = new AccessCollector(request);
+  return { access: collector.policy(), scripts: collector.scriptPolicy() };
 }
 
-/** The requests a RewriteRule with an F, G or 4xx/5xx R flag rejects, or undefined for any other rule. */
+/**
+ * The requests a RewriteRule with an F, G or 4xx/5xx R flag rejects, or undefined for any other rule. The P and H flags
+ * hand a request to an upstream or handler that is not converted, so it is rejected with 501.
+ */
 export function rewriteDenial(
   rule: Directive,
   conditions: readonly Directive[],
@@ -116,12 +152,14 @@ export function rewriteDenial(
     if (!flagsOf(condition.args[2]?.value).some((flag) => /^(?:OR|ornext)$/i.test(flag))) groups.push([]);
   });
   const conditionsMet = and(...groups.filter((group) => group.length > 0).map((group) => or(...group)));
+  if (status === NOT_IMPLEMENTED) context.todo(rule, `proxy or handler flag is not converted; ${CLOSED}`);
   return { when: bound(and(rulePattern(rule, context, test), conditionsMet), 'upper'), status };
 }
 
+export const NOT_IMPLEMENTED = 501;
 const RE2_DENIED = `regex uses lookaround, backreferences or other syntax RE2 does not support; ${DENIED}`;
 
-function targetTest(value: Extract<Expr, { kind: 'path' | 'text' }>, target: 'nginx' | 'caddy', inexact: () => void): Expr {
+export function targetTest(value: Extract<Expr, { kind: 'path' | 'text' }>, target: 'nginx' | 'caddy', inexact: () => void): Expr {
   if (target === 'nginx') return value;
   const test = forCaddy(value);
   if (test !== value) inexact();
@@ -134,6 +172,7 @@ function denialStatus(rule: Directive): number | undefined {
     if (/^(?:G|gone)$/i.test(flag)) return 410;
     const status = /^(?:R|redirect)=([45]\d\d)$/i.exec(flag);
     if (status) return Number(status[1]);
+    if (/^(?:P|proxy)$|^(?:H|handler)=|^(?:T|type)=application\/x-httpd-/i.test(flag)) return NOT_IMPLEMENTED;
   }
   return undefined;
 }
@@ -212,6 +251,7 @@ function conditionTest(condition: Directive, context: RewriteContext, test: Test
 class AccessCollector {
   private readonly rules: { readonly authorization: Rule[]; readonly compat: Rule[] } = { authorization: [], compat: [] };
   private readonly denials: Denial[] = [];
+  private readonly handlers: HandlerRule[] = [];
   private readonly addressReplaced: boolean;
 
   constructor(private readonly request: AccessRequest) {
@@ -235,6 +275,24 @@ class AccessCollector {
       return first < 0 ? [] : steps.slice(first).filter((step) => step.when !== FALSE);
     });
     return { chains: chains.filter((chain) => chain.length > 0), denials: this.denials.filter((denial) => denial.when !== FALSE) };
+  }
+
+  /** Call after `policy`, which reads the directives. */
+  scriptPolicy(): ScriptPolicy {
+    const files = not(this.request.proxied);
+    const rules = [...this.handlers].sort((a, b) => Number(a.forced) - Number(b.forced) || a.scope.phase - b.scope.phase || a.scope.depth - b.scope.depth);
+    const servers = new Map<string, Expr>();
+    rules.forEach(({ files: own, server }, index) => {
+      if (!server) return;
+      const later = rules.slice(index + 1).map((rule) => not(rule.server ? rule.files : rule.scripts));
+      servers.set(server, or(servers.get(server) ?? FALSE, bound(and(own, files, ...later), 'lower')));
+    });
+    const anyScript = bound(or(SCRIPT_FILE, ...rules.filter((rule) => !rule.off).map((rule) => rule.scripts)), 'upper');
+    return {
+      fastCgi: [...servers].map(([server, when]) => ({ server, when })).filter(({ when }) => when !== FALSE),
+      scripts: bound(and(anyScript, files), 'upper'),
+      anyScript,
+    };
   }
 
   /** `global` directives are read for their access rules only: the conversion reports the site, not the whole file. */
@@ -364,6 +422,38 @@ class AccessCollector {
         deny(path, status);
         return;
       }
+      case 'sethandler': {
+        const off = /^(?:none|default-handler)$/i.test(values[0] ?? '');
+        this.addHandler(directive, scope, { forced: true, scripts: TRUE, files: scope.phase === Phase.Files ? TRUE : FALSE, off });
+        return;
+      }
+      case 'addhandler':
+        this.addHandler(directive, scope, { forced: false, scripts: extensionTest(values.slice(1), true), files: extensionTest(values.slice(1), false) });
+        return;
+      case 'removehandler':
+      case 'removetype':
+        this.handlers.push({ scope, forced: false, scripts: and(scope.when, extensionTest(values, true)), files: FALSE, off: true });
+        return;
+      case 'addtype':
+      case 'forcetype':
+        if (/^application\/x-httpd-/i.test(values[0] ?? '')) {
+          this.addHandler(directive, scope, { forced: false, scripts: directive.key === 'addtype' ? extensionTest(values.slice(1), true) : TRUE, files: FALSE });
+        }
+        return;
+      case 'options':
+        if (values.some((value) => /^\+?ExecCGI$/i.test(value))) this.addHandler(directive, scope, { forced: false, scripts: EXEC_CGI_FILE, files: FALSE });
+        return;
+      case 'scriptalias':
+      case 'wsgiscriptalias':
+        this.addHandler(directive, scope, { forced: false, scripts: values.length < 2 ? TRUE : values[0] === '/' ? TRUE : this.pathTest(directive, prefixRegex(values[0])), files: FALSE });
+        return;
+      case 'scriptaliasmatch':
+      case 'wsgiscriptaliasmatch':
+        this.addHandler(directive, scope, { forced: false, scripts: this.pathTest(directive, values[0] ?? ''), files: FALSE });
+        return;
+      case 'jkmount':
+        this.addHandler(directive, scope, { forced: false, scripts: values.length < 2 ? TRUE : this.pathTest(directive, `^${values[0].split('*').map(escapeRegex).join('.*')}$`), files: FALSE });
+        return;
       case 'authtype':
       case 'authname':
       case 'authuserfile':
@@ -373,6 +463,14 @@ class AccessCollector {
         return;
       default:
     }
+  }
+
+  private addHandler(directive: Directive, scope: Scope, rule: Pick<HandlerRule, 'forced' | 'scripts' | 'files' | 'off'>): void {
+    const files = and(scope.when, rule.files);
+    const server = bound(files, 'lower') === FALSE ? undefined : fastCgiServer(directive.args[0]?.value ?? '');
+    this.handlers.push({ ...rule, scope, scripts: and(scope.when, rule.scripts), files, ...(server ? { server } : {}) });
+    if (server) this.request.map(directive);
+    else if (!rule.off) this.request.todo(directive, `handler is not converted; ${CLOSED}`);
   }
 
   private addRewrite(rule: Directive, conditions: readonly Directive[], scope: Scope): void {
@@ -529,6 +627,21 @@ class AccessCollector {
   }
 }
 
+/** The server of a `proxy:fcgi://host:port` or `proxy:unix:/path|fcgi://host` handler. */
+function fastCgiServer(handler: string): string | undefined {
+  const socket = /^proxy:(unix:\/[\w./@:+-]+)\|fcgi:\/\/[\w.-]+(?::\d+)?\/?$/i.exec(handler)?.[1];
+  if (socket) return socket;
+  const address = /^proxy:fcgi:\/\/(\[[\da-f:.]+\]|[\w.-]+)(?::(\d+))?\/?$/i.exec(handler);
+  return address ? `${address[1]}:${address[2] ?? 8000}` : undefined;
+}
+
+/** Files with one of these extensions: Apache looks at every extension in a name, so `x.php.txt` has two. */
+function extensionTest(extensions: readonly string[], anywhere: boolean): Expr {
+  if (extensions.length === 0) return FALSE;
+  const names = extensions.map((extension) => escapeRegex(extension.replace(/^\./, '')).replace(/[a-z]/gi, (letter) => `[${letter.toUpperCase()}${letter.toLowerCase()}]`));
+  return { kind: 'path', pattern: `\\.(?:${names.join('|')})${anywhere ? '(?:\\.[^/]*)?' : ''}$` };
+}
+
 export function replacesAddress(document: ApacheDocument): boolean {
   return [...walkDirectives(document.directives)].some((directive) => ['remoteipheader', 'remoteipproxyprotocol'].includes(directive.key));
 }
@@ -563,7 +676,7 @@ function flatten(directives: readonly Directive[]): Directive[] {
   });
 }
 
-function isRegexSection(section: Directive): boolean {
+export function isRegexSection(section: Directive): boolean {
   return section.key.endsWith('match') || section.args[0]?.value === '~';
 }
 

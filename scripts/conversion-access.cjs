@@ -46,7 +46,7 @@ const FILES = [
 const PATHS = [
   '/', '/s.txt', '/x.bak', '/.env', '/.htpasswd', '/.git/config', '/a.php', '/index.php', '/priv-x/s.txt', '/private', '/private/', '/private/s.txt',
   '//private/s.txt', '/%70rivate/s.txt', '/public/../private/s.txt', '/PRIVATE/s.txt', '/private/open/s.txt', '/sub/x.bak', '/sub/s.txt',
-  '/public/s.txt', '/public/x.bak', '/public/secret.txt', '/files/public/secret.txt', '/api/s.txt', '/api/private/s.txt',
+  '/public/s.txt', '/public/x.bak', '/public/secret.txt', '/files/public/secret.txt', '/api/s.txt', '/API/s.txt', '/api/private/s.txt',
 ];
 
 const deny = 'Require all denied';
@@ -171,7 +171,9 @@ async function checkAccess(convert) {
     const failures = [];
     ['nginx', 'caddy'].forEach((target, targetIndex) => requests.forEach(({ testCase, method = 'GET', uri, headers = [] }, index) => {
       const [apache, converted] = [expected[index], actual[targetIndex][index]];
-      const problem = apache >= 400 && converted < 400 ? 'opens' : apache < 400 && converted >= 400 && ![404, 405].includes(converted) && !testCase.loose.includes(target) ? 'blocks' : undefined;
+      // This Apache has no PHP and sends the source; the converted configs keep it closed.
+      const closedScript = converted === 501 && uri.endsWith('.php');
+      const problem = apache >= 400 && converted < 400 ? 'opens' : apache < 400 && converted >= 400 && ![404, 405].includes(converted) && !closedScript && !testCase.loose.includes(target) ? 'blocks' : undefined;
       if (problem) failures.push(`${target} ${problem} "${testCase.name}": ${method} ${uri} ${headers.join(', ')} (Apache ${apache}, converted ${converted})`);
     }));
     if (failures.length > 0) throw new Error(`Converted configs change who has access:\n${failures.join('\n')}`);
