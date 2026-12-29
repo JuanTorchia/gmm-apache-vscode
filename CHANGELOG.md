@@ -4,6 +4,22 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+If you deployed a converted config with an HTTPS upstream, PHP or CGI scripts, or more than one `ProxyPass`, convert it again. Earlier versions could send requests in clear text, show source code or use the wrong upstream.
+
+### Fixed
+
+#### Upstreams and scripts in nginx and Caddy conversions
+
+- `ProxyPass` to `https://` keeps TLS in Caddy. Before, Caddy sent these requests over plain HTTP. nginx now also names the upstream in the TLS handshake.
+- PHP and CGI scripts are no longer served as text. `SetHandler` or `AddHandler` with `proxy:fcgi://` or `proxy:unix:...|fcgi://` becomes a FastCGI upstream. Scripts with any other handler, or with none in the file, get a 501 answer and a `TODO`. This also covers directory indexes, front controllers and error pages.
+- A route that cannot be converted gets a 501 answer and a `TODO` instead of going to another upstream or to the site's files. This covers `ws://`, `balancer://` and Unix socket targets, `ProxyPassMatch`, and `RewriteRule` with `[P]`.
+- The upstream receives its own name in `Host`, as in Apache, and the client's only with `ProxyPreserveHost On`. The client's name is sent in `X-Forwarded-Host`.
+- `ProxyPass` inside `<Location>` and outside the `<VirtualHost>` in the same file is converted. When two of them cover a path, the one Apache uses wins.
+- Headers in a `<Location>` or `<FilesMatch>` no longer make nginx answer proxied requests from the site's files, or fail to start with a duplicate location.
+- Caddy routes are case-sensitive, as in Apache. `/ADMIN` could reach the upstream of `/admin` without passing its access rules.
+- In Caddy, a `ProxyPass` target with its own path is converted, and `DirectoryIndex` no longer hides the proxied routes.
+- `Redirect` does not apply to paths a `ProxyPass` takes, as in Apache.
+
 ## [0.3.6] - 2026-12-28
 
 If you deployed an nginx or Caddy config converted with an earlier version, convert it again and compare the access rules. Some conversions served files that Apache blocks.

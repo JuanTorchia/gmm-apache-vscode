@@ -126,8 +126,9 @@ UnknownDirective keep-me
     expect(nginx).toMatch(/location \^~ \/v2\/ \{\s+proxy_pass http:\/\/127\.0\.0\.1:1\/base\/;/);
     expect(nginx).toMatch(/location = \/v2 \{\s+proxy_pass http:\/\/127\.0\.0\.1:1\/base;/);
     const caddy = convertHost('  ProxyPass /app http://127.0.0.1:1', CONVERT_TO_CADDY);
-    expect(caddy).toContain('handle_path /app/* {');
-    expect(caddy).toContain('handle_path /app {');
+    expect(caddy).toContain('path_regexp "^/app/"\n');
+    expect(caddy).toContain('path_regexp "^/app$"\n');
+    expect(caddy.match(/uri strip_prefix \/app\n/g)).toHaveLength(2);
     expect(caddy).toContain('  file_server\n');
   });
 
@@ -190,7 +191,7 @@ UnknownDirective keep-me
   it('leaves regexes RE2 cannot compile as TODOs for Caddy only', () => {
     const body = '<FilesMatch "^(?!index\\.php$).*\\.php$">\n  Require all denied\n</FilesMatch>\nRedirectMatch 301 ^/(?!new)(.*)$ /new/$1\nRewriteRule ^/(a)/\\1$ /b [L]';
     const caddy = convertHost(body, CONVERT_TO_CADDY);
-    expect(withoutComments(caddy).match(/path_regexp.*/g)).toEqual(['path_regexp `/[^/]*\\.php$`']);
+    expect(withoutComments(caddy).match(/path_regexp.*/g)).toEqual(['path_regexp `/[^/]*\\.php$`', expect.stringContaining('[Pp][Hh]')]);
     expect(caddy.match(/TODO \(regex uses lookaround/g)).toHaveLength(3);
     expect(convertHost(body, CONVERT_TO_NGINX)).not.toContain('RE2');
   });
@@ -216,15 +217,98 @@ UnknownDirective keep-me
     expect(nginx).toContain('return 307 /new$is_args$args;');
   });
 
-  it('leaves a TODO for a ProxyPass target with a path in Caddy', () => {
+  it('replaces the ProxyPass prefix with the path of the target in Caddy', () => {
     const caddy = convertHost('  ProxyPass /api/ http://127.0.0.1:8080/v2/', CONVERT_TO_CADDY);
-    expect(caddy).toContain('reverse_proxy 127.0.0.1:8080\n');
-    expect(caddy).toContain('TODO (verify ProxyPass URI replacement (/v2/))');
+    expect(caddy).toMatch(/uri strip_prefix \/api\s+rewrite \* \/v2\{uri}\s+}\s+reverse_proxy 127\.0\.0\.1:8080 \{/);
   });
 
-  it('strips the ProxyPass prefix in Caddy', () => {
-    const caddy = convertHost('  ProxyPass /api/ http://127.0.0.1:8080/', CONVERT_TO_CADDY);
-    expect(caddy).toContain('handle_path /api/* {');
+  describe('routes and scripts', () => {
+    const TARGETS = [CONVERT_TO_NGINX, CONVERT_TO_CADDY] as const;
+    const code = (body: string, target: typeof CONVERT_TO_NGINX | typeof CONVERT_TO_CADDY): string => withoutComments(convertHost(body, target));
+
+    it('keeps TLS to an HTTPS upstream', () => {
+      const body = 'SSLProxyEngine On\nProxyPass / https://api.vendor.test/';
+      expect(code(body, CONVERT_TO_NGINX)).toMatch(/proxy_ssl_server_name on;\s+proxy_pass https:\/\/api\.vendor\.test\/;/);
+      expect(code(body, CONVERT_TO_CADDY)).toContain('reverse_proxy https://api.vendor.test {');
+    });
+
+    it('sends the upstream its own host unless ProxyPreserveHost is on', () => {
+      const body = 'ProxyPass /a http://a.test:80/\nProxyPass /b https://b.test:8443/';
+      expect(code(body, CONVERT_TO_NGINX)).not.toContain('proxy_set_header Host');
+      expect(code(body, CONVERT_TO_CADDY)).toMatch(/header_up Host a\.test\n[^]*header_up Host b\.test:8443\n/);
+      expect(code(`ProxyPreserveHost On\n${body}`, CONVERT_TO_NGINX).match(/proxy_set_header Host \$http_host;/g)).toHaveLength(4);
+      expect(code(`ProxyPreserveHost On\n${body}`, CONVERT_TO_CADDY).match(/header_up Host \{hostport}/g)).toHaveLength(4);
+    });
+
+    it.each([
+      ['ws://', 'ProxyPass /x ws://127.0.0.1:1/'],
+      ['balancer://', 'ProxyPass /x balancer://pool/'],
+      ['a Unix socket', 'ProxyPass /x unix:/run/x.sock|http://localhost/'],
+      ['a variable', 'ProxyPass /x http://${BACKEND}/'],
+      ['ProxyPassMatch', 'ProxyPassMatch ^/x(.*)$ http://127.0.0.1:1$1'],
+      ['a location', '<Location "/x">\nProxyPass ws://127.0.0.1:1/\n</Location>'],
+      ['a module condition', '<IfModule mod_proxy_wstunnel.c>\nProxyPass /x ws://127.0.0.1:1/\n</IfModule>'],
+      ['the P flag', 'RewriteRule ^/x http://127.0.0.1:1/ [P,L]'],
+    ])('closes a route with %s instead of leaving it to another upstream', (_, body) => {
+      const source = `${body}\nProxyPass / http://127.0.0.1:2/`;
+      expect(code(source, CONVERT_TO_NGINX)).toMatch(/if \(\$uri ~ "\^\/x.*\) \{ return 501; }/);
+      expect(code(source, CONVERT_TO_CADDY)).toMatch(/path_regexp \S*\^\/x[^]*respond @\S+ 501/);
+      for (const target of TARGETS) expect(convertHost(source, target)).toMatch(/# TODO \([^\n]*501/);
+    });
+
+    it('applies a ProxyPass of the main server before those of the VirtualHost', () => {
+      const source = `ProxyPass /x ws://127.0.0.1:1/\n${vhost('ProxyPass /x http://127.0.0.1:2/')}`;
+      const nginx = withoutComments(convert(source, CONVERT_TO_NGINX, 'file:///etc/apache2/apache2.conf'));
+      expect(nginx).toContain('if ($uri ~ "^/x(?:/|$)") { return 501; }');
+      expect(convert(source, CONVERT_TO_NGINX, 'file:///etc/apache2/apache2.conf')).toContain('never used: an earlier ProxyPass covers this path');
+    });
+
+    it('keeps the locations of sections from taking proxied requests', () => {
+      const nginx = convertHost('ProxyPass / http://127.0.0.1:1/\n<Location "/">\nHeader set X-A 1\n</Location>\n<FilesMatch "\\.php$">\nHeader set X-A 1\n</FilesMatch>', CONVERT_TO_NGINX);
+      expect(withoutComments(nginx).match(/location .*/g)).toEqual(['location ^~ / {']);
+      expect(nginx).toContain('would take these requests away from ProxyPass): Header set X-A 1');
+    });
+
+    it.each([
+      ['unix:/run/php/fpm.sock|fcgi://localhost', 'unix:/run/php/fpm.sock', 'unix//run/php/fpm.sock'],
+      ['fcgi://php:9000', 'php:9000', 'php:9000'],
+      ['fcgi://localhost', 'localhost:8000', 'localhost:8000'],
+    ])('sends PHP to the FastCGI server of proxy:%s', (handler, nginxServer, caddyServer) => {
+      const body = `<FilesMatch "\\.php$">\nSetHandler "proxy:${handler}"\n</FilesMatch>`;
+      const nginx = code(body, CONVERT_TO_NGINX);
+      expect(nginx).toContain('if ($uri ~ "\\\\.php$") { return 599; }');
+      expect(nginx).toContain(`fastcgi_pass ${nginxServer};`);
+      expect(nginx.indexOf('return 599')).toBeLessThan(nginx.indexOf('return 501'));
+      const caddy = code(body, CONVERT_TO_CADDY);
+      expect(caddy).toMatch(/reverse_proxy \S+ \{\s+transport fastcgi/);
+      expect(caddy).toContain(`reverse_proxy ${caddyServer} {`);
+      expect(caddy.indexOf('transport fastcgi')).toBeLessThan(caddy.indexOf('respond @apache_scripts 501'));
+    });
+
+    it('does not run scripts where a later section turns the handler off', () => {
+      const body = '<FilesMatch "\\.php$">\nSetHandler "proxy:fcgi://php:9000"\n</FilesMatch>\n<Location "/uploads">\nSetHandler none\n</Location>';
+      expect(code(body, CONVERT_TO_CADDY)).toContain('@apache_fastcgi_1 expression `path_regexp("\\\\.php$") && !path_regexp("^/uploads(?:/|$)")`');
+    });
+
+    it.each([
+      ['no handler', '', '/a.php'],
+      ['mod_php', 'AddType application/x-httpd-php .html', '/a.html'],
+      ['a second extension', 'AddHandler php-script .php', '/a.php.txt'],
+      ['CGI', 'AddHandler cgi-script .pl', '/a.pl'],
+      ['ScriptAlias', 'ScriptAlias /cgi-bin/ /srv/cgi/', '/cgi-bin/run'],
+      ['an unknown handler server', '<FilesMatch "\\.php$">\nSetHandler "proxy:fcgi://${PHP}"\n</FilesMatch>', '/a.php'],
+    ])('answers scripts with 501 with %s', (_, body, path) => {
+      const patterns = [...code(body, CONVERT_TO_NGINX).matchAll(/if \(\$uri ~ "(.*)"\) \{ return 501; }/g)].map((match) => new RegExp(match[1].replaceAll('\\\\', '\\')));
+      expect(patterns.some((pattern) => pattern.test(path))).toBe(true);
+      expect(patterns.some((pattern) => pattern.test('/a.css'))).toBe(false);
+      expect(code(body, CONVERT_TO_CADDY)).toContain('respond @apache_scripts 501');
+    });
+
+    it('does not serve a script as the Caddy error page', () => {
+      const caddy = convertHost('ErrorDocument 404 /error.php', CONVERT_TO_CADDY);
+      expect(caddy).not.toContain('handle_errors');
+      expect(caddy).toContain('TODO (the error page is a script and Caddy would send its source)');
+    });
   });
 
   describe('access rules', () => {
@@ -240,7 +324,7 @@ UnknownDirective keep-me
 
     it('checks access before a Caddy handle sends the request upstream', () => {
       const caddy = code(`ProxyPass /api http://127.0.0.1:1\n<Location "/api">\n${DENY}\n</Location>`, CONVERT_TO_CADDY);
-      const order = ['route {', 'respond @apache_denied_1 403', 'handle_path /api/* {', 'file_server'].map((line) => caddy.indexOf(line));
+      const order = ['route {', 'respond @apache_denied_1 403', 'handle @apache_proxy_1 {', 'file_server'].map((line) => caddy.indexOf(line));
       expect(order.every((index) => index > 0)).toBe(true);
       expect([...order].sort((a, b) => a - b)).toEqual(order);
     });
@@ -282,7 +366,7 @@ UnknownDirective keep-me
       ['a regex that is not relative to the document root', `<DirectoryMatch "(a|b)/c">\n${DENY}\n</DirectoryMatch>`],
       ['an unknown RewriteCond', 'RewriteCond %{ENV:x} y\nRewriteRule ^ - [F]'],
     ])('denies access and leaves a TODO for %s', (_, body) => {
-      expect(code(body, CONVERT_TO_NGINX)).toMatch(/^ {4}return 403;$/m);
+      expect(code(body, CONVERT_TO_NGINX)).toMatch(/^ {4}(?:if \(\$apache_rewritten = 0\) \{ )?return 403;/m);
       expect(code(body, CONVERT_TO_CADDY)).toMatch(/^ {4}respond 403$/m);
       for (const target of [CONVERT_TO_NGINX, CONVERT_TO_CADDY] as const) expect(convertHost(body, target)).toContain('# TODO (');
     });
@@ -313,7 +397,7 @@ UnknownDirective keep-me
     it('checks the target of an internal rewrite', () => {
       const nginx = code(`RewriteRule ^/a$ /private/a [L]\n<Files "a">\n${DENY}\n</Files>`, CONVERT_TO_NGINX);
       expect(nginx).toContain('rewrite "^/a$" /private/a; set $apache_rewritten 1; }');
-      expect(nginx.trimEnd().split('\n').at(-3)).toContain('{ return 403; }');
+      expect(nginx.lastIndexOf('{ return 403; }')).toBeGreaterThan(nginx.indexOf('$apache_rewritten 1;'));
     });
 
     it.each([
@@ -330,7 +414,7 @@ UnknownDirective keep-me
     it('leaves a site without restrictions as it was', () => {
       const body = '<Directory "/srv/www">\nRequire all granted\n</Directory>\nProxyPass /api http://127.0.0.1:1';
       expect(code(body, CONVERT_TO_NGINX)).not.toMatch(/403|apache_denied/);
-      expect(code(body, CONVERT_TO_CADDY)).not.toMatch(/route|403/);
+      expect(code(body, CONVERT_TO_CADDY)).not.toMatch(/apache_denied|403/);
     });
   });
 
