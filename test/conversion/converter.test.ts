@@ -418,6 +418,91 @@ UnknownDirective keep-me
     });
   });
 
+  describe('directives outside <VirtualHost>', () => {
+    const TARGETS = [CONVERT_TO_NGINX, CONVERT_TO_CADDY] as const;
+    const convertAll = (global: string, body: string, target: typeof CONVERT_TO_NGINX | typeof CONVERT_TO_CADDY): string =>
+      convert(`${global}\n${vhost(body)}`, target, 'file:///etc/apache2/apache2.conf');
+    const code = (...args: Parameters<typeof convertAll>): string => withoutComments(convertAll(...args));
+
+    it.each(TARGETS)('converts what the site inherits (%s)', (target) => {
+      const result = code('DocumentRoot /srv/main\nHeader always set X-Frame-Options "DENY"\nRedirect permanent /old /new\nErrorDocument 404 /nf.html\nDirectoryIndex home.html', '', target);
+      for (const part of ['/srv/main', 'X-Frame-Options DENY', '301', '/nf.html', 'index home.html']) expect(result).toContain(part);
+    });
+
+    it.each(TARGETS)('reports every global directive that is not converted, once (%s)', (target) => {
+      const global = 'Listen 80\nServerAdmin a@example.test\nRequestHeader unset Proxy\nHeader append Vary Accept\nInclude conf.d/*.conf\n<Directory /srv>\nAllowOverride None\n</Directory>\n<IfDefine X>\nTimeout 5\n</IfDefine>\n<IfModule mod_ssl.c>';
+      const result = convert(`${global}\n${vhost('')}\n${vhost('')}\n</IfModule>`, target, 'file:///etc/apache2/apache2.conf');
+      for (const line of ['ServerAdmin', 'RequestHeader', 'Header append', 'Include', '<Directory', 'AllowOverride', '<IfDefine', 'Timeout', '<IfModule']) {
+        expect(result.match(new RegExp(`# TODO \\([^)]*\\): ${line}`, 'g'))).toHaveLength(1);
+      }
+      expect(result).not.toMatch(/TODO.*(?:Listen|ServerName|VirtualHost \*)/);
+    });
+
+    it.each(TARGETS)('lets the site replace what it sets itself (%s)', (target) => {
+      const settings = (value: string): string => `Header set X-A ${value}\nErrorDocument 404 /${value}.html\nDirectoryIndex ${value}.html\nDocumentRoot /srv/${value}\nOptions -Indexes`;
+      const result = convertAll(settings('global'), settings('site'), target);
+      expect(result).not.toContain('global');
+      expect(result).toContain('X-A site');
+      expect(result.match(/autoindex off;/g) ?? []).toHaveLength(target === CONVERT_TO_NGINX ? 1 : 0);
+    });
+
+    it.each(TARGETS)('tries the redirects of the site first (%s)', (target) => {
+      const result = code('Redirect 301 /a /global', 'Redirect 302 /a /site', target);
+      expect(result.indexOf('/site')).toBeLessThan(result.indexOf('/global'));
+    });
+
+    it.each(TARGETS)('only converts global rewrite rules the site inherits (%s)', (target) => {
+      const global = 'RewriteEngine On\nRewriteRule ^/a$ /global [R=302,L]';
+      expect(code(global, 'RewriteEngine On', target)).not.toContain('/global');
+      expect(convertAll(global, 'RewriteEngine On', target)).toContain('RewriteOptions Inherit): RewriteRule ^/a$ /global [R=302,L]');
+      expect(code(global, 'RewriteOptions Inherit', target)).toContain('/global');
+      expect(code(`RewriteOptions InheritDown\n${global}`, 'RewriteOptions IgnoreInherit', target)).not.toContain('/global');
+      expect(code(`RewriteOptions InheritDown\n${global}`, '', target)).not.toContain('/global');
+    });
+
+    it('keeps a TODO that only concerns one site in that site', () => {
+      const source = `Redirect 301 /a /b\n${vhost('ProxyPass / http://127.0.0.1:1/')}\n${vhost('')}`;
+      const nginx = convert(source, CONVERT_TO_NGINX, 'file:///etc/apache2/apache2.conf');
+      expect(nginx.indexOf('never used: ProxyPass takes every request first')).toBeGreaterThan(nginx.indexOf('# Source <VirtualHost> 1'));
+      expect(nginx.match(/return 301 \/b/g)).toHaveLength(1);
+    });
+
+    it('keeps the headers of the server in an nginx location that adds its own', () => {
+      const nginx = code('Header always set X-A 1\nHeader set X-B 1', '<Location "/x">\nHeader set X-B 2\n</Location>', CONVERT_TO_NGINX);
+      expect(nginx).toMatch(/location \^~ \/x \{\s+add_header X-B 2 always;\s+add_header X-A 1 always;\s+\}/);
+    });
+
+    it('does not repeat an nginx location', () => {
+      const section = '<Location "/x">\nHeader set X-A 1\n</Location>';
+      const nginx = convertAll(section, section, CONVERT_TO_NGINX);
+      expect(nginx.match(/location \^~ \/x/g)).toHaveLength(1);
+      expect(nginx).toContain('another section already uses the nginx location of <Location>): Header set X-A 1');
+    });
+
+    it('sends a header from both Apache lists in Caddy', () => {
+      const caddy = code('Header always set X-A 1', 'Header set X-A 2\nHeader unset X-B\nHeader always set X-B 3', CONVERT_TO_CADDY);
+      expect(caddy).toMatch(/header X-A 1\n[^]*header \+X-A 2\n/);
+      expect(caddy).not.toContain('-X-B');
+    });
+
+    it('uses the global TLS settings in TLS sites only', () => {
+      const global = 'SSLProtocol all -SSLv3\nSSLCertificateFile /c.pem\nSSLCertificateKeyFile /k.pem';
+      const tls = `${global}\n<VirtualHost *:443>\nServerName a.test\nSSLEngine on\n</VirtualHost>`;
+      const caddy = convert(tls, CONVERT_TO_CADDY, 'file:///etc/apache2/apache2.conf');
+      expect(caddy).toMatch(/tls \/c\.pem \/k\.pem \{\s+protocols tls1\.2 tls1\.3\s/);
+      expect(caddy).toContain('TODO (Caddy only supports TLS 1.2 and TLS 1.3): SSLProtocol all -SSLv3');
+      expect(convert(tls, CONVERT_TO_NGINX, 'file:///etc/apache2/apache2.conf')).toContain('ssl_certificate /c.pem;');
+      expect(code(global, '', CONVERT_TO_NGINX)).not.toContain('ssl');
+    });
+  });
+
+  it.each([CONVERT_TO_NGINX, CONVERT_TO_CADDY] as const)('leaves computed header values as TODOs (%s)', (target) => {
+    const result = convertHost('Header always set X-A "%{UNIQUE_ID}e"\nHeader set X-B "50%%"', target);
+    expect(withoutComments(result)).not.toContain('X-A');
+    expect(result).toContain('computed response header needs manual conversion): Header always set X-A');
+    expect(result).toMatch(/X-B "?50%"?/);
+  });
+
   it.each(htaccessNames())('converts the %s corpus fixture with balanced output and an explicit TODO for every gap', (name) => {
     const file = path.join(HTACCESS, name, '.htaccess');
     const source = fs.readFileSync(file, 'utf8');

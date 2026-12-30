@@ -3,6 +3,7 @@ import { ApacheDocument, Directive } from '../parser/ast';
 import { directiveAt, walkDirectives } from '../parser/parser';
 import { AccessPolicy, AccessStep, deniedBy, Denial, escapeRegex, globRegex, isGlob, matchesOrUnsure, NOT_IMPLEMENTED, replacesAddress, rewriteDenial, ScriptPolicy, sitePolicies } from './access';
 import { and, bound, caddyExpression, Expr, FALSE, not, NginxTests, REWRITTEN } from './expression';
+import { HeaderRule, headerRule, Inherited, inheritedDirectives, outsideVirtualHosts, sameHeader, voidHeaders, withoutModuleSections } from './inheritance';
 import { closedRequests, coversPath, isException, preserveHostDirectives, proxiedRequests, ProxyMapping, proxyMappings, ProxyRoute, proxyRoutes, unconditional } from './proxy';
 import { isRe2Compatible } from './re2';
 
@@ -28,6 +29,7 @@ interface ConversionUnit {
 }
 
 interface Todo {
+  readonly directive: Directive;
   readonly reason: string;
   readonly original: string;
 }
@@ -42,6 +44,12 @@ interface Context {
   readonly expires: { mime: string; seconds: number }[];
   readonly nginxTests: NginxTests;
   readonly addressReplaced: boolean;
+  readonly inherited: Inherited;
+  readonly port: number;
+  /** The Header directives outside sections that no later one replaces. */
+  readonly siteHeaders: readonly Directive[];
+  /** The nginx locations already used by a section. */
+  readonly locations: Map<string, Directive>;
   /** Access rules every request must pass, whatever location or route it ends up in. */
   access: AccessPolicy;
   scripts: ScriptPolicy;
@@ -73,17 +81,23 @@ interface ServerMetadata {
   readonly certificate?: string;
   readonly certificateKey?: string;
   readonly protocols: string[];
+  readonly protocolDirective?: Directive;
 }
 
-interface NginxConversion {
-  readonly server: string;
+interface SiteConversion {
+  readonly context: Context;
+  readonly body: string[];
   readonly httpPrelude: readonly string[];
+  /** Wrap the finished body in its server or site block. */
+  readonly wrap: (body: string) => string;
 }
 
 type Target = 'nginx' | 'caddy';
 
 /** Not an HTTP status: nginx uses it, and the ones below it, to jump to a FastCGI location. */
 const FASTCGI_CODE = 599;
+const MODULE_CONDITION = 'module availability condition omitted';
+const NOT_INHERITED = 'Apache only applies it to a <VirtualHost> with RewriteEngine On and RewriteOptions Inherit';
 const RE2_REASON = 'regex uses lookaround, backreferences or other syntax RE2 does not support';
 /** The request query with its leading `?`, or nothing when there is no query. */
 const CADDY_QUERY = '{http.request.uri.prefixed_query}';
@@ -99,24 +113,45 @@ export function convertApache(
 ): ConversionResult {
   const units = selectedUnits(document, position);
   if (units.length === 0) throw new Error('No .htaccess document or <VirtualHost> section was found.');
-  if (command === CONVERT_TO_NGINX) {
-    const conversions = units.map((unit, index) => nginxServer(unit, text, document, index));
+  const nginx = command === CONVERT_TO_NGINX;
+  const conversions = units.map((unit, index) => nginx ? nginxServer(unit, text, document, index) : caddySite(unit, text, document, index));
+  const shared = document.htaccess ? [] : sharedTodos(text, document, conversions.map(({ context }) => context));
+  const sites = conversions.map(({ context, body, wrap }) => {
+    appendTodos(body, context.todos.filter((item) => !shared.some((other) => isSameTodo(item, other))), nginx ? '    ' : '  ');
+    return wrap(body.join('\n'));
+  });
+  const header = ['# Generated from Apache by Apache Config (GMM). Review every TODO before deployment.'];
+  if (shared.length > 0) header.push('# TODO: review these Apache directives outside <VirtualHost>.', ...shared.map(todoLine));
+  if (nginx) {
     const httpPrelude = conversions.flatMap((conversion) => conversion.httpPrelude);
     const beforeServers = httpPrelude.length > 0 ? `${httpPrelude.join('\n')}\n\n` : '';
     return {
-      content: `# Generated from Apache by Apache Config (GMM). Review every TODO before deployment.\nworker_processes 1;\nevents {}\nhttp {\n  include /etc/nginx/mime.types;\n  default_type application/octet-stream;\n\n${beforeServers}${conversions.map((conversion) => conversion.server).join('\n\n')}\n}\n`,
+      content: `${header.join('\n')}\nworker_processes 1;\nevents {}\nhttp {\n  include /etc/nginx/mime.types;\n  default_type application/octet-stream;\n\n${beforeServers}${sites.join('\n\n')}\n}\n`,
       language: 'nginx',
       title: 'Converted nginx configuration',
       unitCount: units.length,
     };
   }
-  const sites = units.map((unit, index) => caddySite(unit, text, document, index));
   return {
-    content: `# Generated from Apache by Apache Config (GMM). Review every TODO before deployment.\n${sites.join('\n\n')}\n`,
+    content: `${header.join('\n')}\n${sites.join('\n\n')}\n`,
     language: 'caddyfile',
     title: 'Converted Caddyfile',
     unitCount: units.length,
   };
+}
+
+/** What to review outside <VirtualHost> for every site: global directives no site uses, and those all of them report alike. */
+function sharedTodos(text: string, document: ApacheDocument, contexts: readonly Context[]): Todo[] {
+  const ports = contexts.map(({ port }) => port);
+  return [...outsideVirtualHosts(document.directives)].flatMap((directive) => {
+    if (directive.key === 'listen' && ports.includes(Number(directive.args[0]?.value))) return [];
+    if (!contexts.some(({ mapped }) => mapped.has(directive))) return [{ directive, reason: 'not mapped', original: originalLine(text, directive) }];
+    return contexts[0].todos.filter((item) => item.directive === directive && contexts.every(({ todos }) => todos.some((other) => isSameTodo(item, other))));
+  });
+}
+
+function isSameTodo(a: Todo, b: Todo): boolean {
+  return a.directive === b.directive && a.reason === b.reason;
 }
 
 function selectedUnits(document: ApacheDocument, position?: Position): ConversionUnit[] {
@@ -128,17 +163,24 @@ function selectedUnits(document: ApacheDocument, position?: Position): Conversio
   return current?.block ? [{ section: current, directives: current.block.children }] : virtualHosts.map((section) => ({ section, directives: section.block!.children }));
 }
 
-function createContext(text: string, document: ApacheDocument, unitIndex: number): Context {
+function createContext(text: string, document: ApacheDocument, unit: ConversionUnit, unitIndex: number): Context {
+  const inherited = inheritedDirectives(document.htaccess ? [] : document.directives, unit.directives);
+  const headers = [...inherited.settings, ...withoutModuleSections(unit.directives)].filter((directive) => directive.key === 'header');
+  const replaced = voidHeaders(headers);
   return {
     text,
     htaccess: document.htaccess,
-    mapped: new Set(),
+    mapped: new Set([...inherited.replaced, ...replaced]),
     todos: [],
     todoKeys: new Set(),
     unitIndex,
     expires: [],
     nginxTests: new NginxTests(`apache_${unitIndex + 1}`),
     addressReplaced: replacesAddress(document),
+    inherited,
+    port: sitePort(unit, inherited),
+    siteHeaders: headers.filter((directive) => !replaced.includes(directive)),
+    locations: new Map(),
     access: { chains: [], denials: [] },
     scripts: { fastCgi: [], scripts: FALSE, anyScript: FALSE },
     proxies: [],
@@ -151,7 +193,6 @@ function createContext(text: string, document: ApacheDocument, unitIndex: number
 }
 
 function readPolicies(unit: ConversionUnit, document: ApacheDocument, metadata: ServerMetadata, context: Context, target: Target): void {
-  const documentRoot = metadata.documentRoot ?? document.directives.find((directive) => directive.key === 'documentroot')?.args[0]?.value;
   const lists = unit.directives === document.directives ? [unit.directives] : [document.directives, unit.directives];
   context.proxies = proxyMappings(lists, target);
   context.proxied = proxiedRequests(context.proxies);
@@ -161,7 +202,7 @@ function readPolicies(unit: ConversionUnit, document: ApacheDocument, metadata: 
     document,
     directives: unit.directives,
     target,
-    documentRoot,
+    documentRoot: metadata.documentRoot,
     proxied: context.proxied,
     map: (directive) => context.mapped.add(directive),
     todo: (directive, reason) => todo(context, directive, reason),
@@ -189,9 +230,9 @@ function hasAccessRules(context: Context): boolean {
   return context.access.denials.length > 0 || context.access.chains.length > 0 || context.closed !== FALSE || context.scripts.scripts !== FALSE;
 }
 
-function nginxServer(unit: ConversionUnit, text: string, document: ApacheDocument, index: number): NginxConversion {
+function nginxServer(unit: ConversionUnit, text: string, document: ApacheDocument, index: number): SiteConversion {
   const { htaccess } = document;
-  const context = createContext(text, document, index);
+  const context = createContext(text, document, unit, index);
   const metadata = metadataOf(unit, context);
   readPolicies(unit, document, metadata, context, 'nginx');
   const body: string[] = [];
@@ -204,7 +245,8 @@ function nginxServer(unit: ConversionUnit, text: string, document: ApacheDocumen
   if (metadata.certificateKey) body.push(`    ssl_certificate_key ${quoteNginx(metadata.certificateKey)};`);
   if (metadata.protocols.length > 0) body.push(`    ssl_protocols ${metadata.protocols.join(' ')};`);
   const scope: string[] = [];
-  emitScope(unit.directives, context, 'nginx', scope, prelude, '    ');
+  emitSite(unit, context, 'nginx', scope, prelude, '    ');
+  reportSeparateLocations(scope, context);
   proxyRoutes(context.proxies).forEach((route) => emitNginxProxy(route, scope, '    '));
   const { checks, login } = nginxAccess(context, '    ');
   const rewrites = scope.some((line) => line.includes(`set ${REWRITTEN} 1;`));
@@ -228,44 +270,48 @@ function nginxServer(unit: ConversionUnit, text: string, document: ApacheDocumen
     body.push(`    expires ${variable};`);
   }
   addUnmappedTodos(unit, context);
-  appendTodos(body, context, '    ');
   return {
-    server: `  # Source ${htaccess ? '.htaccess' : `<VirtualHost> ${index + 1}`}\n  server {\n${body.join('\n')}\n  }`,
+    context,
+    body,
     httpPrelude: prelude,
+    wrap: (content) => `  # Source ${htaccess ? '.htaccess' : `<VirtualHost> ${index + 1}`}\n  server {\n${content}\n  }`,
   };
 }
 
-function caddySite(unit: ConversionUnit, text: string, document: ApacheDocument, index: number): string {
+function caddySite(unit: ConversionUnit, text: string, document: ApacheDocument, index: number): SiteConversion {
   const { htaccess } = document;
-  const context = createContext(text, document, index);
+  const context = createContext(text, document, unit, index);
   const metadata = metadataOf(unit, context);
   readPolicies(unit, document, metadata, context, 'caddy');
   const body: string[] = [];
   const unusedPrelude: string[] = [];
   body.push(`  root * ${quoteCaddy(metadata.documentRoot ?? '/srv')}`);
   if (!metadata.documentRoot) body.push('  # TODO: set the site document root.');
-  if (metadata.certificate && metadata.certificateKey) {
-    if (metadata.protocols.length > 0) {
-      body.push(`  tls ${quoteCaddy(metadata.certificate)} ${quoteCaddy(metadata.certificateKey)} {`);
-      body.push(`    protocols ${metadata.protocols.map(caddyProtocol).join(' ')}`);
-      body.push('  }');
-    } else {
-      body.push(`  tls ${quoteCaddy(metadata.certificate)} ${quoteCaddy(metadata.certificateKey)}`);
+  if (metadata.tls) {
+    const files = metadata.certificate && metadata.certificateKey ? ` ${quoteCaddy(metadata.certificate)} ${quoteCaddy(metadata.certificateKey)}` : '';
+    const protocols = metadata.protocols.map(caddyProtocol).filter((protocol) => ['tls1.2', 'tls1.3'].includes(protocol)).sort();
+    if (protocols.length < metadata.protocols.length && metadata.protocolDirective) {
+      todo(context, metadata.protocolDirective, 'Caddy only supports TLS 1.2 and TLS 1.3');
     }
-  } else if (metadata.certificate || metadata.certificateKey) {
-    const directive = unit.directives.find((candidate) => candidate.key === (metadata.certificate ? 'sslcertificatefile' : 'sslcertificatekeyfile'));
+    if (protocols.length > 0) {
+      body.push(`  tls${files} {`);
+      body.push(`    protocols ${protocols.join(' ')}`);
+      body.push('  }');
+    } else if (files) body.push(`  tls${files}`);
+  }
+  if (Boolean(metadata.certificate) !== Boolean(metadata.certificateKey)) {
+    const directive = [...unit.directives, ...context.inherited.all].find((candidate) => candidate.key === (metadata.certificate ? 'sslcertificatefile' : 'sslcertificatekeyfile'));
     if (directive) todo(context, directive, 'Caddy needs both certificate and key paths');
   }
   const scope: string[] = [];
-  emitScope(unit.directives, context, 'caddy', scope, unusedPrelude, '  ');
+  emitSite(unit, context, 'caddy', scope, unusedPrelude, '  ');
   proxyRoutes(context.proxies).forEach((route, order) => emitCaddyProxy(route, `apache_proxy_${order + 1}`, scope, '  '));
   scope.push('  file_server');
   if (hasAccessRules(context) || context.rewriteDenials.length > 0) body.push(...caddyRoute(scope, unit, context));
   else body.push(...scope);
   addUnmappedTodos(unit, context);
-  appendTodos(body, context, '  ');
   const addresses = caddyAddresses(metadata, htaccess, index);
-  return `${addresses.join(', ')} {\n${body.join('\n')}\n}`;
+  return { context, body, httpPrelude: [], wrap: (content) => `${addresses.join(', ')} {\n${content}\n}` };
 }
 
 /** The server runs these before it picks a location, so no location can bypass them. */
@@ -408,7 +454,7 @@ function caddyRoute(scope: readonly string[], unit: ConversionUnit, context: Con
   const changesPath = rewrites.some((line) => /^ {2}(?:rewrite|try_files) /.test(line));
   // See nginxServer for the order.
   const route = context.htaccess || changesPath ? [...access, ...rewrites, ...(changesPath ? responses : [])] : [...rewrites, ...access];
-  const indexes = unit.directives.filter((directive) => directive.key === 'directoryindex').flatMap((directive) => directive.args.map((arg) => arg.value));
+  const indexes = [...withoutModuleSections(unit.directives), ...context.inherited.settings].filter((directive) => directive.key === 'directoryindex').flatMap((directive) => directive.args.map((arg) => arg.value));
   const denials = [...denied, ...context.rewriteDenials];
   if ([...denials.map(({ when }) => when), context.scripts.anyScript].some((when) => dependsOnIndex(when, indexes.length > 0 ? indexes : ['index.html', 'index.txt']))) {
     // file_server serves the index file under the directory's path, so the rules on file names have to see its own.
@@ -465,27 +511,36 @@ function metadataOf(unit: ConversionUnit, context: Context): ServerMetadata {
   aliases.forEach((directive) => context.mapped.add(directive));
   const names = [serverName?.args[0]?.value, ...aliases.flatMap((directive) => directive.args.map((arg) => arg.value))]
     .filter((name): name is string => typeof name === 'string' && name.length > 0 && !name.includes('*'));
-  const documentRoot = unit.directives.find((directive) => directive.key === 'documentroot');
-  if (documentRoot) context.mapped.add(documentRoot);
-  const sslEngine = unit.directives.find((directive) => directive.key === 'sslengine');
-  if (sslEngine) context.mapped.add(sslEngine);
-  const certificate = unit.directives.find((directive) => directive.key === 'sslcertificatefile');
-  const certificateKey = unit.directives.find((directive) => directive.key === 'sslcertificatekeyfile');
-  if (certificate) context.mapped.add(certificate);
-  if (certificateKey) context.mapped.add(certificateKey);
-  const protocolDirective = unit.directives.find((directive) => directive.key === 'sslprotocol');
-  if (protocolDirective) context.mapped.add(protocolDirective);
-  const port = virtualHostPort(unit.section) ?? (sslEngine?.args[0]?.value.toLowerCase() === 'on' ? 443 : 80);
-  const tls = port === 443 || sslEngine?.args[0]?.value.toLowerCase() === 'on' || Boolean(certificate || certificateKey);
+  // The site inherits what it does not set. The main server's certificate does not turn TLS on by itself.
+  const inherited = (key: string): Directive | undefined => context.inherited.all.filter((directive) => directive.key === key).at(-1);
+  const own = (key: string): Directive | undefined => unit.directives.find((directive) => directive.key === key);
+  const setting = (key: string): Directive | undefined => {
+    const directive = own(key) ?? inherited(key);
+    if (directive) context.inherited.all.filter((item) => item.key === key).forEach((item) => context.mapped.add(item));
+    if (directive) context.mapped.add(directive);
+    return directive;
+  };
+  const documentRoot = setting('documentroot');
+  const engineOn = setting('sslengine')?.args[0]?.value.toLowerCase() === 'on';
+  const tls = context.port === 443 || engineOn || Boolean(own('sslcertificatefile') ?? own('sslcertificatekeyfile'));
+  const [certificate, certificateKey, protocolDirective] = tls
+    ? ['sslcertificatefile', 'sslcertificatekeyfile', 'sslprotocol'].map(setting)
+    : [undefined, undefined, own('sslprotocol') && setting('sslprotocol')];
   return {
     names,
-    port,
+    port: context.port,
     documentRoot: documentRoot?.args[0]?.value,
     tls,
     certificate: certificate?.args[0]?.value,
     certificateKey: certificateKey?.args[0]?.value,
     protocols: apacheProtocols(protocolDirective),
+    protocolDirective,
   };
+}
+
+function sitePort(unit: ConversionUnit, inherited: Inherited): number {
+  const engine = unit.directives.find((directive) => directive.key === 'sslengine') ?? inherited.all.filter((directive) => directive.key === 'sslengine').at(-1);
+  return virtualHostPort(unit.section) ?? (engine?.args[0]?.value.toLowerCase() === 'on' ? 443 : 80);
 }
 
 function virtualHostPort(section: Directive | undefined): number | undefined {
@@ -509,6 +564,28 @@ function apacheProtocols(directive: Directive | undefined): string[] {
     ['TLSv1', 'TLSv1.1', 'TLSv1.2', 'TLSv1.3'].forEach((protocol) => enabled.add(protocol));
   }
   return [...enabled].filter((protocol) => !disabled.has(protocol.toLowerCase()));
+}
+
+/** Emit a site with what it inherits, each part where the target gives it the precedence it has in Apache. */
+function emitSite(unit: ConversionUnit, context: Context, target: Target, output: string[], prelude: string[], indent: string): void {
+  const { settings, redirects, rewrites, rewritesFirst, notInherited } = context.inherited;
+  const emit = (directives: readonly Directive[]): void => emitScope(directives, context, target, output, prelude, indent);
+  context.inherited.moduleSections.forEach((section) => todo(context, section, MODULE_CONDITION));
+  notInherited.forEach((directive) => todo(context, directive, NOT_INHERITED));
+  if (rewritesFirst) emit(rewrites);
+  // The last of two Caddy routes wins, and the first of two nginx regex locations.
+  if (target === 'caddy') emit(settings);
+  emit(unit.directives);
+  if (target === 'nginx') emit(settings);
+  if (!rewritesFirst) emit(rewrites);
+  emit(redirects);
+}
+
+/** nginx handles a request in one location, so a global section that got its own keeps other settings from its requests. */
+function reportSeparateLocations(scope: readonly string[], context: Context): void {
+  if (context.locations.size < 2 && !scope.some((line) => line.trimStart().startsWith('try_files'))) return;
+  const sections = context.inherited.settings.filter((section) => [...context.locations.values()].includes(section));
+  sections.forEach((section) => todo(context, section, 'nginx uses a single location per request; merge it with the others that cover these paths'));
 }
 
 function emitScope(
@@ -547,7 +624,7 @@ function emitSection(
   indent: string
 ): void {
   if (section.key === 'ifmodule') {
-    todo(context, section, 'module availability condition omitted');
+    todo(context, section, MODULE_CONDITION);
     emitScope(section.block!.children, context, target, output, prelude, indent);
     return;
   }
@@ -570,7 +647,13 @@ function emitSection(
         pending.forEach((child) => todo(context, child, `a location for <${section.name}> would take these requests away from ProxyPass`));
         return;
       }
-      output.push(`${indent}location ${nginxSectionMatcher(section)} {`, ...content, `${indent}}`);
+      const matcher = nginxSectionMatcher(section);
+      if (context.locations.has(matcher)) {
+        pending.forEach((child) => todo(context, child, `another section already uses the nginx location of <${section.name}>`));
+        return;
+      }
+      context.locations.set(matcher, section);
+      output.push(`${indent}location ${matcher} {`, ...content, ...siteHeadersFor(section, content, context, `${indent}  `), `${indent}}`);
     } else {
       emitScope(section.block!.children, context, target, content, prelude, `${indent}  `);
       if (content.every((line) => line.trimStart().startsWith('#'))) return;
@@ -579,9 +662,20 @@ function emitSection(
     return;
   }
   if (!context.mapped.has(section)) todo(context, section, 'section has no exact target-server equivalent');
-  for (const child of walkDirectives(section.block!.children)) {
+  for (const child of outsideVirtualHosts(section.block!.children)) {
     if (!context.mapped.has(child)) todo(context, child, `inside unsupported <${section.name}> section`);
   }
+}
+
+/** An add_header in a location drops those of the server, which Apache would keep. */
+function siteHeadersFor(section: Directive, content: readonly string[], context: Context, indent: string): string[] {
+  if (!content.some((line) => line.trimStart().startsWith('add_header'))) return [];
+  const own = withoutModuleSections(section.block!.children).map(headerRule);
+  return context.siteHeaders.flatMap((directive) => {
+    const rule = headerRule(directive)!;
+    const replaced = own.some((other) => other && !other.conditional && ['set', 'unset'].includes(other.action) && sameHeader(rule, other));
+    return replaced || !isPlainSet(rule, 'nginx') ? [] : [nginxHeader(rule, indent)];
+  });
 }
 
 /** Whether nginx would pick the location of a section for requests a ProxyPass takes. */
@@ -602,6 +696,9 @@ function emitDirective(
     case 'rewriteengine':
       if (directive.args[0]?.value.toLowerCase() === 'on') context.mapped.add(directive);
       else todo(context, directive, 'disabled rewrite engine has no useful conversion');
+      return;
+    case 'rewriteoptions':
+      if (directive.args.every((arg) => /^(?:ignore)?inherit(?:down)?(?:before)?$/i.test(arg.value)) && !context.htaccess && !isInsideSection(directive)) context.mapped.add(directive);
       return;
     case 'rewritebase':
       todo(context, directive, 'base-path resolution needs manual review');
@@ -671,7 +768,7 @@ function emitRedirect(directive: Directive, context: Context, target: Target, ou
   // Apache appends the request query unless the target has its own.
   const keepsQuery = !destination.includes('?');
   if (target === 'nginx') {
-    const pattern = regex ? source : `^${escapeRegex(source)}(.*)$`;
+    const pattern = regex ? source : redirectRegex(source);
     const targetValue = regex ? nginxReplacement(destination) : `${nginxReplacement(destination)}$1`;
     if (hasAccessRules(context) && !isInsideSection(directive)) {
       // A location would come after the tests that close scripts and routes.
@@ -690,11 +787,16 @@ function emitRedirect(directive: Directive, context: Context, target: Target, ou
   } else {
     context.ruleIndex += 1;
     const name = `redirect_${context.unitIndex + 1}_${context.ruleIndex}`;
-    const pattern = regex ? apachePathRegex(source, context.htaccess) : `^${escapeRegex(source)}(.*)$`;
+    const pattern = regex ? apachePathRegex(source, context.htaccess) : redirectRegex(source);
     if (proxied === FALSE) output.push(`${indent}@${name} path_regexp ${name} ${quoteCaddy(pattern)}`);
     else output.push(`${indent}@${name} {`, `${indent}  path_regexp ${name} ${quoteCaddy(pattern)}`, `${indent}  expression \`${caddyExpression(not(proxied))}\``, `${indent}}`);
     output.push(`${indent}redir @${name} ${quoteCaddy(`${regex ? caddyReplacement(destination, name) : `${caddyVariables(destination)}{re.${name}.1}`}${keepsQuery ? CADDY_QUERY : ''}`)} ${status}`);
   }
+}
+
+/** Redirect takes a path and those below it, but not longer names. */
+function redirectRegex(source: string): string {
+  return `^${escapeRegex(source)}${source.endsWith('/') ? '(.*)' : '((?:/.*)?)'}$`;
 }
 
 function redirectStatus(value: string): number | undefined {
@@ -1058,13 +1160,11 @@ function coversFile(expr: Expr, path: string): boolean {
 }
 
 function emitHeader(directive: Directive, context: Context, target: Target, output: string[], indent: string): void {
-  const [actionToken, nameToken, ...valueTokens] = directive.args;
-  if (!actionToken || !nameToken) return;
-  const action = actionToken.value.toLowerCase();
-  const value = valueTokens.map((token) => token.value).join(' ');
-  if (!['set', 'unset'].includes(action)) return;
-  if (valueTokens.some((token) => /^env=|^expr=/i.test(token.value))) {
-    todo(context, directive, 'conditional response header needs manual conversion');
+  const rule = headerRule(directive);
+  if (!rule || context.mapped.has(directive) || !['set', 'unset'].includes(rule.action)) return;
+  const { action, name, value } = rule;
+  if (rule.conditional || (target === 'nginx' && value.includes('$'))) {
+    todo(context, directive, 'conditional or computed response header needs manual conversion');
     return;
   }
   if (target === 'nginx' && action === 'unset') {
@@ -1072,9 +1172,27 @@ function emitHeader(directive: Directive, context: Context, target: Target, outp
     return;
   }
   context.mapped.add(directive);
-  if (target === 'nginx') output.push(`${indent}add_header ${quoteNginx(nameToken.value)} ${quoteNginx(value)} always;`);
-  else if (action === 'unset') output.push(`${indent}header -${quoteCaddy(nameToken.value)}`);
-  else output.push(`${indent}header ${quoteCaddy(nameToken.value)} ${quoteCaddy(value)}`);
+  if (target === 'nginx') {
+    output.push(nginxHeader(rule, indent));
+    return;
+  }
+  // Apache sends a name from both of its header lists; Caddy has one, where a set replaces the other and an unset removes it.
+  const twins = context.siteHeaders.filter((other) => {
+    const twin = headerRule(other)!;
+    return twin.always !== rule.always && twin.name.toLowerCase() === name.toLowerCase() && isPlainSet(twin, 'caddy');
+  });
+  if (twins.length > 0 && isInsideSection(directive)) todo(context, directive, 'Caddy would replace the header of the same name that Apache also sends');
+  else if (action === 'unset') {
+    if (twins.length === 0) output.push(`${indent}header -${quoteCaddy(name)}`);
+  } else output.push(`${indent}header ${quoteCaddy(`${twins.some((twin) => context.mapped.has(twin)) ? '+' : ''}${name}`)} ${quoteCaddy(value.replaceAll('%%', '%'))}`);
+}
+
+function isPlainSet(rule: HeaderRule, target: Target): boolean {
+  return rule.action === 'set' && !rule.conditional && !(target === 'nginx' && rule.value.includes('$'));
+}
+
+function nginxHeader({ name, value }: HeaderRule, indent: string): string {
+  return `${indent}add_header ${quoteNginx(name)} ${quoteNginx(value.replaceAll('%%', '%'))} always;`;
 }
 
 function emitExpires(directive: Directive, context: Context, target: Target): void {
@@ -1086,6 +1204,9 @@ function emitExpires(directive: Directive, context: Context, target: Target): vo
     return;
   }
   context.mapped.add(directive);
+  // nginx rejects a map with a repeated type; Apache uses the last one.
+  const repeated = context.expires.findIndex((entry) => entry.mime.toLowerCase() === mime.toLowerCase());
+  if (repeated >= 0) context.expires.splice(repeated, 1);
   context.expires.push({ mime, seconds: duration });
 }
 
@@ -1116,7 +1237,9 @@ function emitOptions(directive: Directive, context: Context, target: Target, out
   const values = directive.args.map((arg) => arg.value.toLowerCase());
   if (values.includes('-indexes')) {
     context.mapped.add(directive);
-    output.push(target === 'nginx' ? `${indent}autoindex off;` : `${indent}# Options -Indexes: Caddy directory browsing is off by default.`);
+    const line = target === 'nginx' ? `${indent}autoindex off;` : `${indent}# Options -Indexes: Caddy directory browsing is off by default.`;
+    // nginx rejects a repeated autoindex.
+    if (!output.includes(line)) output.push(line);
     const unsupported = directive.args.map((arg) => arg.value).filter((value) => value.toLowerCase() !== '-indexes');
     if (unsupported.length > 0) todo(context, directive, `other Options need review: ${unsupported.join(', ')}`);
   }
@@ -1214,7 +1337,7 @@ function todo(context: Context, directive: Directive, reason: string): void {
   const key = `${directive.range.start.line}:${reason}:${original}`;
   if (context.todoKeys.has(key)) return;
   context.todoKeys.add(key);
-  context.todos.push({ reason, original });
+  context.todos.push({ directive, reason, original });
 }
 
 function originalLine(text: string, directive: Directive): string {
@@ -1223,10 +1346,14 @@ function originalLine(text: string, directive: Directive): string {
   return lines.join(' ').trim().replace(/\s+/g, ' ');
 }
 
-function appendTodos(output: string[], context: Context, indent: string): void {
-  if (context.todos.length === 0) return;
+function appendTodos(output: string[], todos: readonly Todo[], indent: string): void {
+  if (todos.length === 0) return;
   output.push('', `${indent}# TODO: review Apache directives without an exact target-server equivalent.`);
-  for (const item of context.todos) output.push(`${indent}# TODO (${item.reason}): ${item.original}`);
+  output.push(...todos.map((item) => `${indent}${todoLine(item)}`));
+}
+
+function todoLine({ reason, original }: Todo): string {
+  return `# TODO (${reason}): ${original}`;
 }
 
 function apachePathRegex(pattern: string, htaccess: boolean): string {

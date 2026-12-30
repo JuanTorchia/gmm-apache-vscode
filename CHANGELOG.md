@@ -8,6 +8,15 @@ If you deployed a converted config with an HTTPS upstream, PHP or CGI scripts, o
 
 ### Fixed
 
+#### Directives outside `<VirtualHost>` in nginx and Caddy conversions
+
+- `Header`, `Redirect`, `ErrorDocument`, `DirectoryIndex`, `ExpiresByType`, `Options -Indexes`, `DocumentRoot`, TLS settings and sections outside the `<VirtualHost>` in the same file are converted with it. Before, they disappeared without a `TODO`. What the `<VirtualHost>` sets itself wins, as in Apache.
+- Every other directive outside the `<VirtualHost>` becomes a `TODO` at the top of the converted file. `RewriteRule` is only converted for a `<VirtualHost>` that inherits it through `RewriteOptions`.
+- `Header always set` and `Header always unset` are converted like `Header set` and `Header unset`. A header whose value Apache computes, such as `%{...}e`, becomes a `TODO` instead of being sent as written.
+- nginx keeps the headers of the site in a `<Location>` or `<Files>` that sets its own.
+- `Redirect /old` no longer redirects `/older`.
+- `SSLProtocol` no longer produces a Caddyfile that Caddy rejects, and it is converted without a certificate too.
+
 #### Upstreams and scripts in nginx and Caddy conversions
 
 - `ProxyPass` to `https://` keeps TLS in Caddy. Before, Caddy sent these requests over plain HTTP. nginx now also names the upstream in the TLS handshake.
