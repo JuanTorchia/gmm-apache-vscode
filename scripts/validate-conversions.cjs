@@ -5,6 +5,7 @@ const path = require('node:path');
 const { CADDY_IMAGE, NGINX_IMAGE, checkBehavior } = require('./conversion-behavior.cjs');
 const { checkAccess } = require('./conversion-access.cjs');
 const { checkRoutes } = require('./conversion-routes.cjs');
+const { checkGlobals } = require('./conversion-globals.cjs');
 const { CONVERT_TO_CADDY, CONVERT_TO_NGINX, convertApache } = require('../server/out/conversion/converter.js');
 const { parseApache } = require('../server/out/parser/parser.js');
 
@@ -38,7 +39,7 @@ async function main() {
   const convert = (text, target, uri = 'file:///etc/apache2/sites-enabled/app.conf') =>
     convertApache(text, parseApache(text, uri), target === 'nginx' ? CONVERT_TO_NGINX : CONVERT_TO_CADDY).content;
   checkBehavior(convert);
-  await Promise.all([checkAccess(convert), checkRoutes(convert)]);
+  await Promise.all([checkAccess(convert), checkRoutes(convert), checkGlobals(convert)]);
 }
 
 function runDocker(image, command, directory, label) {
