@@ -4,6 +4,16 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-31
+
+This off-cycle patch release is permitted by the release policy because it fixes three disclosed CVEs. The release candidate completed CI and CodeQL on Linux, macOS and Windows, root/client/server security audits, 1,000 unit tests, integration tests on the minimum and latest supported VS Code versions, the nginx/Caddy conversion corpus, live Apache response comparisons, the Apache distribution corpus, directive and TLS drift checks, and VSIX content inspection. No required release checks were omitted.
+
+### Security
+
+- Update the bundled `minimatch` from 11.0.10 to 11.0.25 to fix [CVE-2026-162207](https://github.com/advisories/GHSA-p9q2-3w37-w9wr), a superlinear compile-time CPU denial of service. Apache Config 0.3.6 bundles the vulnerable version; 0.3.7 bundles the first patched release in both the extension and language-client lockfiles.
+- Update the root build dependency `js-yaml` from 3.15.2 to 3.15.3 to fix [CVE-2026-162278](https://github.com/advisories/GHSA-2xrw-5p2q-h55j), an uncontrolled resource consumption vulnerability.
+- Update the development dependency `glob` from 15.0.8 to 15.0.17 to fix [CVE-2026-162268](https://github.com/advisories/GHSA-w4g8-mp59-hhc3), a bypass in ignored-child traversal.
+
 If you deployed a converted config with an HTTPS upstream, PHP or CGI scripts, or more than one `ProxyPass`, convert it again. Earlier versions could send requests in clear text, show source code or use the wrong upstream.
 
 ### Fixed
@@ -159,7 +169,8 @@ If you deployed an nginx or Caddy config converted with an earlier version, conv
 - Formatter that only re-indents and never adds or removes lines.
 - Snippets for HTTP and HTTPS virtual hosts, HTTPS redirects, reverse proxies, directories and front-controller rewrites.
 
-[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.6...HEAD
+[Unreleased]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.7...HEAD
+[0.3.7]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/JuanTorchia/gmm-apache-vscode/compare/v0.3.3...v0.3.4

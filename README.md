@@ -54,7 +54,7 @@ Other Apache httpd config extensions on the VS Code Marketplace, as of December 
 
 | Extension | What it does | Latest release | Open VSX |
 | --- | --- | --- | --- |
-| **Apache Config** (this one) | Highlighting, snippets, language server: validation, completion, hover docs, outline, formatting, TLS/security lint, certificate checks, nginx/Caddy conversion | 0.2.2, December 2026 | Yes |
+| **Apache Config** (this one) | Highlighting, snippets, language server: validation, completion, hover docs, outline, formatting, TLS/security lint, certificate checks, nginx/Caddy conversion | 0.3.7, December 2026 | Yes |
 | [Apache Conf](https://marketplace.visualstudio.com/items?itemName=mrmlnc.vscode-apache) ([source](https://github.com/mrmlnc/vscode-apache)) | Syntax highlighting for `.conf`, `.htaccess`, `.htgroups` and `.htpasswd` files, ported from ApacheConf.tmLanguage; the most installed Apache config extension | 1.2.0, January 2019 | Yes |
 | [Apache Conf Snippets](https://marketplace.visualstudio.com/items?itemName=eiminsasete.apacheconf-snippets) ([source](https://github.com/hrdtbs/vscode-apacheconf-snippets)) | Snippets for common `.htaccess` recipes (redirects, HTTPS, security headers, caching); requires Apache Conf | 1.4.0, July 2024 | No |
 | [Htaccess Tester](https://marketplace.visualstudio.com/items?itemName=kevinquillen.htaccess-tester) ([source](https://github.com/kevinquillen/htaccess-tester-vscode)) | Tests `RewriteRule`/`RewriteCond` against a URL offline, with per-rule traces and saved test cases; complements an editor extension | 1.1.0, December 2025 | No |
