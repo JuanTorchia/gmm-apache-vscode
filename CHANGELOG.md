@@ -4,6 +4,10 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+### Added
+
+- Report a wrong diagnostic from its quick fix menu. **Report false positive** opens a GitHub issue form in the browser with the rule ID, the extension version and the Apache httpd version the rules target, and nothing from your file. It comes after the existing quick fixes and is never the preferred one.
+
 ## [0.3.7] - 2026-12-31
 
 This off-cycle patch release is permitted by the release policy because it fixes three disclosed CVEs. The release candidate completed CI and CodeQL on Linux, macOS and Windows, root/client/server security audits, 1,000 unit tests, integration tests on the minimum and latest supported VS Code versions, the nginx/Caddy conversion corpus, live Apache response comparisons, the Apache distribution corpus, directive and TLS drift checks, and VSIX content inspection. No required release checks were omitted.

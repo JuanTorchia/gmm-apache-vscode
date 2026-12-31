@@ -1,0 +1,45 @@
+name: False positive
+description: Report a diagnostic on a config that Apache httpd accepts and handles as intended.
+title: "False positive: "
+labels: ["bug", "needs-triage", "area:validation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Report false positive** in the editor fills in the title, the rule and the two versions, and nothing else. Do not include secrets, private keys, certificates, internal host names or full production configs.
+  - type: input
+    id: rule
+    attributes:
+      label: Rule
+      description: The code shown next to the message in the Problems panel.
+      placeholder: tls-weak-protocol
+    validations:
+      required: true
+  - type: input
+    id: extension-version
+    attributes:
+      label: Extension version
+      placeholder: "0.3.7"
+    validations:
+      required: true
+  - type: input
+    id: httpd-version
+    attributes:
+      label: Apache httpd version the rules target
+      description: Prefilled with the httpd release the extension checks against. If you run another one, add it.
+      placeholder: "2.4.71"
+  - type: textarea
+    id: config
+    attributes:
+      label: Minimal sanitized Apache config or .htaccess
+      render: apache
+      description: Only the lines needed to get the diagnostic, with made-up names and addresses.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Why the diagnostic is wrong
+      description: For example, the output of `apachectl -t` or a link to the Apache docs.
+    validations:
+      required: true

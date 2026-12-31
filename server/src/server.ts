@@ -20,6 +20,7 @@ import {
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { getCatalog } from './catalog/catalog';
 import { ContextResolver } from './catalog/context';
+import { provideFalsePositiveReports } from './codeactions/falsePositiveReport';
 import { provideQuickFixes } from './codeactions/quickFixProvider';
 import { CertificateLoader } from './certificates/certificateLoader';
 import { provideCertificateLenses } from './codelens/certificateLens';
@@ -141,9 +142,10 @@ connection.onCodeLens((params): CodeLens[] => {
   return provideCertificateLenses(ast, paths, paths && new CertificateLoader(paths, settings.lint.certificates));
 });
 
-connection.onCodeAction((params): CodeAction[] =>
-  provideQuickFixes(params.textDocument.uri, params.context.diagnostics)
-);
+connection.onCodeAction((params): CodeAction[] => [
+  ...provideQuickFixes(params.textDocument.uri, params.context.diagnostics),
+  ...provideFalsePositiveReports(params.context),
+]);
 
 connection.onDocumentFormatting((params): TextEdit[] => {
   const doc = documents.get(params.textDocument.uri);

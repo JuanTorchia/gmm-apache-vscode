@@ -42,7 +42,7 @@ server/src/data/mozilla-tls.json  generated from the Mozilla TLS guideline (scri
 | Security lint (`sec-*`, see [security-lint.md](security-lint.md)) | `validation/rules/securityRule.ts` |
 | Certificate contents (`cert-*`, see [certificates.md](certificates.md)) | `validation/rules/certificateRule.ts`, `certificates/` |
 
-`validation/suppression.ts` drops diagnostics silenced by `# gmm-lint-disable-next-line` comments. Rules that have a safe fix put it in `Diagnostic.data`; `codeactions/quickFixProvider.ts` turns it into a quick fix.
+`validation/suppression.ts` drops diagnostics silenced by `# gmm-lint-disable-next-line` comments. Rules that have a safe fix put it in `Diagnostic.data`; `codeactions/quickFixProvider.ts` turns it into a quick fix. `codeactions/falsePositiveReport.ts` adds **Report false positive** to every diagnostic after those fixes; the client command opens the issue form (`.github/ISSUE_TEMPLATE/false_positive.yml`) with the rule ID and the versions.
 
 `apacheShape.ts` turns validation off for files that are not Apache at all (most statements are not Apache directives), because `sites-available/` and `conf.d/` also hold nginx and other servers' files.
 
