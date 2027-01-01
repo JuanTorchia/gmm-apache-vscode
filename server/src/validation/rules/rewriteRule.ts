@@ -1,7 +1,7 @@
 import { Diagnostic, DiagnosticSeverity, Range } from 'vscode-languageserver-types';
 import { DIRECTORY_SECTIONS, TRANSPARENT_SECTIONS } from '../../catalog/context';
 import { Directive, Token } from '../../parser/ast';
-import { walkDirectives } from '../../parser/parser';
+import { startsComment, walkDirectives } from '../../parser/parser';
 import { findFlag, REWRITE_COND_FLAGS, REWRITE_RULE_FLAGS, RewriteFlag, splitFlags } from '../../rewrite/flags';
 import { regexError } from '../../rewrite/regex';
 import { Codes, diagnostic, Rule, RuleContext } from './shared';
@@ -33,7 +33,7 @@ export const rewriteRule: Rule = (context) => {
 
 function checkRewriteRule(context: RuleContext, directive: Directive): Diagnostic[] {
   const { args } = directive;
-  if (args.length < 2 || args.length > 3) return [badArguments(directive, 'Pattern Substitution [flags]')];
+  if (hasBadArguments(args)) return [badArguments(directive, 'Pattern Substitution [flags]')];
   const diagnostics = flagProblems(args[2], REWRITE_RULE_FLAGS, 'RewriteRule');
   const pattern = args[0];
   diagnostics.push(...patternProblems(pattern, 'RewriteRule'));
@@ -52,13 +52,18 @@ function checkRewriteRule(context: RuleContext, directive: Directive): Diagnosti
 
 function checkRewriteCond(directive: Directive): Diagnostic[] {
   const { args } = directive;
-  if (args.length < 2 || args.length > 3) return [badArguments(directive, 'TestString CondPattern [flags]')];
+  if (hasBadArguments(args)) return [badArguments(directive, 'TestString CondPattern [flags]')];
   const diagnostics = flagProblems(args[2], REWRITE_COND_FLAGS, 'RewriteCond');
   const testString = args[0].value;
   const pattern = args[1];
   const body = pattern.value.replace(/^!/, '');
   if (testString.toLowerCase() !== 'expr' && !CONDITION_TESTS.test(body)) diagnostics.push(...patternProblems(pattern, 'RewriteCond'));
   return diagnostics;
+}
+
+/** mod_rewrite reads three words and ignores the rest, so a comment may follow the flags, but not take their place. */
+function hasBadArguments(args: readonly Token[]): boolean {
+  return args.length < 2 || (args.length > 3 && !startsComment(args[3]));
 }
 
 function badArguments(directive: Directive, syntax: string): Diagnostic {

@@ -83,7 +83,7 @@ See [NGINX Config](https://github.com/JuanTorchia/gmm-nginx-vscode), [Caddyfile]
 | Directive not allowed in this context | Error | `Listen` inside `<VirtualHost>`, `ServerName` inside `<Directory>`, `<Directory>` inside `<Directory>` |
 | Directive not allowed in `.htaccess` | Error | `Listen 80` in a `.htaccess` file |
 | AllowOverride class not granted | Error | `RewriteEngine On` in `.htaccess` when `apache.htaccess.allowOverride` is `["AuthConfig"]` |
-| Invalid number of arguments | Error | `DocumentRoot /a /b`, or `ServerAdmin a@b # comment` (Apache has no trailing comments) |
+| Invalid number of arguments | Error | `DocumentRoot /a /b`, or `ServerAdmin a@b # comment` (only sections, On/Off directives and `RewriteRule` flags allow a comment after them) |
 | `On`/`Off` flags | Error | `KeepAlive maybe` |
 | Section written as a directive, or the reverse | Error | `VirtualHost *:80` without `< >` |
 | Unclosed or mismatched sections, missing `>`, unterminated quotes | Error | `Expected </VirtualHost> but saw </Directory>` |

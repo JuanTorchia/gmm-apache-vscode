@@ -19,6 +19,7 @@ Press F5 in VS Code with the repository open, or package with `npm run package`.
 | `npm run compile` | `tsc -b` type check of client and server |
 | `npm run test:unit` | Jest: parser, catalog, every rule, providers, formatter safety, real-world configs |
 | `npm run test:integration` | VS Code integration tests (`xvfb-run -a` on Linux) |
+| `npm run diagnostics:validate` | Runs `httpd -t` over `test/helpers/trailing-comments.cjs` and every On/Off directive followed by a comment, and fails when its verdict differs from the diagnostics (Docker) |
 | `npm run package:check` | Inspects the VSIX against an allowlist and size ceiling |
 
 ## Test fixtures

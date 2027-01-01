@@ -73,23 +73,16 @@ export function parseApache(text: string, uri: string, htaccess = isHtaccessUri(
 
 function openSection(line: LogicalLine, first: Token, rest: Token[], parent: MutableDirective | undefined, errors: ParseError[]): MutableDirective {
   let name = first.value.slice(1);
-  let args = rest;
-  let closed = false;
+  let args: Token[] = [];
   if (name.endsWith('>')) {
     name = name.slice(0, -1);
-    closed = true;
-    args = [];
     if (rest.length > 0) errors.push({ message: `Unexpected text after <${name}>.`, range: spanOf(rest) });
-  } else if (rest.length > 0) {
-    const last = rest[rest.length - 1];
-    if (!last.quoted && last.text.endsWith('>')) {
-      closed = true;
-      const trimmed = last.text.slice(0, -1);
-      const end = { line: last.range.end.line, character: last.range.end.character - 1 };
-      args = trimmed ? [...rest.slice(0, -1), { text: trimmed, value: trimmed, quoted: false, range: { start: last.range.start, end } }] : rest.slice(0, -1);
-    }
+  } else {
+    const close = closingBracket(rest);
+    args = close.args;
+    if (close.comment) errors.push({ message: `The comment after <${name}> has a ">". Apache reads the arguments up to the last ">" of the line, so the comment becomes part of them. Move it to its own line.`, range: spanOf(close.comment), warning: true });
+    else if (!close.found || (close.trailing && name.toLowerCase() === 'ifversion')) errors.push({ message: `<${name}> directive missing closing '>'.`, range: line.range });
   }
-  if (!closed) errors.push({ message: `<${name}> directive missing closing '>'.`, range: line.range });
   const end = { line: first.range.start.line, character: first.range.start.character + 1 + name.length };
   const nameToken: Token = { text: first.text.slice(0, name.length + 1), value: name, quoted: false, range: { start: first.range.start, end } };
   return {
@@ -101,6 +94,33 @@ function openSection(line: LogicalLine, first: Token, rest: Token[], parent: Mut
     block: { children: [], openRange: line.range },
     parent,
   };
+}
+
+interface ClosingBracket {
+  readonly found: boolean;
+  readonly args: Token[];
+  /** Text follows the `>`. Most sections ignore it, which allows a comment there; `<IfVersion>` does not. */
+  readonly trailing: boolean;
+  /** A comment with its own `>`, which httpd takes for the end of the section tag. */
+  readonly comment?: readonly Token[];
+}
+
+/** Ends the arguments of a section at the last `>` of the line, as httpd does (`ap_strrchr_c(arg, '>')`). */
+function closingBracket(words: readonly Token[]): ClosingBracket {
+  const last = words.map((word) => !word.quoted && word.text.includes('>')).lastIndexOf(true);
+  if (last === -1) return { found: false, args: [...words], trailing: false };
+  const comment = words.findIndex((word, index) => index > 0 && index <= last && startsComment(word) && !words[index - 1].quoted && words[index - 1].text.endsWith('>'));
+  const end = comment === -1 ? last : comment - 1;
+  const { text, range } = words[end];
+  const kept = text.slice(0, text.lastIndexOf('>'));
+  const before = words.slice(0, end);
+  const args = kept ? [...before, { text: kept, value: kept, quoted: false, range: { start: range.start, end: { line: range.end.line, character: range.end.character - (text.length - kept.length) } } }] : before;
+  return { found: true, args, trailing: end < words.length - 1 || !text.endsWith('>'), ...(comment === -1 ? {} : { comment: words.slice(comment) }) };
+}
+
+/** A word that starts a comment to the reader. To httpd it is one more argument, which only some directives ignore. */
+export function startsComment(word: Token): boolean {
+  return !word.quoted && word.text.startsWith('#');
 }
 
 function closeSection(line: LogicalLine, first: Token, stack: MutableDirective[], errors: ParseError[]): void {

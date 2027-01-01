@@ -41,6 +41,8 @@ export interface Comment {
 export interface ParseError {
   readonly message: string;
   readonly range: Range;
+  /** httpd may load the file, but not as written. */
+  readonly warning?: boolean;
 }
 
 export interface ApacheDocument {

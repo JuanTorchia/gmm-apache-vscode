@@ -2,7 +2,7 @@ import { Diagnostic, DiagnosticSeverity } from 'vscode-languageserver-types';
 import { Arity, DirectiveInfo } from '../../catalog/catalog';
 import { allowedInContext, DirectiveContext } from '../../catalog/context';
 import { Directive } from '../../parser/ast';
-import { walkDirectives } from '../../parser/parser';
+import { startsComment, walkDirectives } from '../../parser/parser';
 import { fcgidCurrentName, isInsideThirdPartyIfModule, isThirdPartyDirective } from '../thirdParty';
 import { Codes, diagnostic, Rule, RuleContext } from './shared';
 
@@ -103,18 +103,20 @@ function checkArguments(directive: Directive, entries: readonly DirectiveInfo[])
   const arities = entries.map((entry) => entry.arity);
   if (arities.some((arity) => arity === undefined)) return undefined;
   const arity = combine(arities as Arity[]);
-  const count = directive.args.length;
+  const flag = entries.every((entry) => entry.flag);
+  // httpd reads the first word of an On/Off directive (AP_INIT_FLAG) and ignores the rest of the line.
+  const count = flag && directive.args[1] && startsComment(directive.args[1]) ? 1 : directive.args.length;
   const range = directive.nameToken.range;
   if (count < arity.min || (arity.max !== undefined && count > arity.max)) {
-    const comment = directive.args.findIndex((arg) => !arg.quoted && arg.value.startsWith('#'));
-    const hint = comment >= 0 && count > (arity.max ?? Infinity) ? ' Apache has no trailing comments: "#" and the words after it are arguments. Move the comment to its own line.' : '';
+    const comment = directive.args.findIndex(startsComment);
+    const hint = comment >= 0 && count > (arity.max ?? Infinity) ? ' Apache has no trailing comments here: "#" and the words after it are arguments. Move the comment to its own line.' : '';
     return diagnostic(
       range,
       `${directive.name} takes ${describeArity(arity)}, got ${count}.${hint} Syntax: ${entries[0].syntax}`,
       Codes.argumentCount
     );
   }
-  if (entries.every((entry) => entry.flag) && count === 1 && !/^(?:on|off)$/i.test(directive.args[0].value)) {
+  if (flag && count === 1 && !/^(?:on|off)$/i.test(directive.args[0].value)) {
     return diagnostic(directive.args[0].range, `${directive.name} must be On or Off.`, Codes.invalidFlag);
   }
   return undefined;

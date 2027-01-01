@@ -33,7 +33,8 @@ export function isContinued(line: string): boolean {
  * Splits Apache configuration text the way `ap_cfg_getline` and `ap_getword_conf`
  * do: a trailing backslash joins the next line without adding a space, `#` starts a comment only as the
  * first character of a line, words are separated by whitespace and grouped by
- * double or single quotes. A `#` after a directive is an ordinary argument.
+ * double or single quotes. A `#` after a directive is an ordinary argument, which
+ * only sections and On/Off directives ignore.
  */
 export function splitLines(text: string): LogicalLine[] {
   const physical = text.split('\n').map((line) => line.replace(/\r$/, ''));
@@ -100,7 +101,8 @@ function buildLine(segments: readonly Segment[]): LogicalLine | undefined {
         }
         value += ch;
       }
-      if (!closed) unterminatedQuote ??= rangeOf(chars, begin, offset);
+      // httpd takes the rest of the line, which changes nothing in a trailing comment.
+      if (!closed && !words.some((word, index) => index > 0 && !word.quoted && word.text.startsWith('#'))) unterminatedQuote ??= rangeOf(chars, begin, offset);
     } else {
       while (offset < chars.length && !/\s/.test(chars[offset].ch)) value += chars[offset++].ch;
     }
