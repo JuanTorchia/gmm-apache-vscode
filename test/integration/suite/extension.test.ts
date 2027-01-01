@@ -103,6 +103,12 @@ suite('apache extension', () => {
     const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, diagnostic.range);
     const fix = actions.find((action) => action.kind?.value === 'quickfix');
     assert.ok(fix?.edit, 'no quick fix offered');
+    // VS Code can append actions of its own.
+    assert.deepStrictEqual(actions.slice(0, 2).map(({ title, isPreferred }) => [title, Boolean(isPreferred)]), [
+      ['Use the intermediate profile protocols: -all +TLSv1.2 +TLSv1.3', true],
+      ['Report false positive (tls-weak-protocol)', false],
+    ]);
+    assert.ok((await vscode.commands.getCommands()).includes(actions[1].command?.command ?? ''), 'report command not registered');
     await vscode.workspace.applyEdit(fix.edit);
     assert.strictEqual(doc.lineAt(1).text, 'SSLProtocol -all +TLSv1.2 +TLSv1.3');
   });

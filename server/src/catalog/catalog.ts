@@ -1,5 +1,8 @@
 import catalogJson from '../data/directives.json';
 
+/** httpd release the argument checks are generated from. */
+export const HTTPD_VERSION = catalogJson.httpdVersion;
+
 /** Argument count enforced by httpd's command table; `max` undefined means unbounded. */
 export interface Arity {
   readonly min: number;

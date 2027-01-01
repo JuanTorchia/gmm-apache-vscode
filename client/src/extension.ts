@@ -3,6 +3,7 @@ import { commands, ExtensionContext, ViewColumn, window, workspace } from 'vscod
 import { LanguageClient, LanguageClientOptions, ServerOptions, TransportKind } from 'vscode-languageclient/node';
 import { registerApacheDetection } from './apacheDetectionController';
 import { filterCertViewLenses, isCertViewInstalled, OPEN_IN_CERTVIEW_COMMAND, openInCertView } from './certView';
+import { REPORT_FALSE_POSITIVE_COMMAND, reportFalsePositive } from './falsePositiveReport';
 import { restartLanguageServer, startLanguageServer } from './languageServerLifecycle';
 import { GITHUB_LINKS_COMMAND, openGitHubLinks } from './githubLinks';
 import { createStartOnce, startWhenApacheAppears } from './lazyLanguageServer';
@@ -41,6 +42,9 @@ export function activate(context: ExtensionContext): void {
     ),
     commands.registerCommand('apache.convertToCaddy', () =>
       executeConversion(LSP_CONVERT_TO_CADDY, server, lsClient, onSuccessfulUse)
+    ),
+    commands.registerCommand(REPORT_FALSE_POSITIVE_COMMAND, (rule: string, httpdVersion: string) =>
+      reportFalsePositive(rule, httpdVersion, (context.extension.packageJSON as { version: string }).version)
     ),
     commands.registerCommand(GITHUB_LINKS_COMMAND, openGitHubLinks)
   );

@@ -129,6 +129,8 @@ Configs produced by the Mozilla generator report nothing under their profile. Tu
 SSLProtocol all -SSLv3 -TLSv1
 ```
 
+If a diagnostic of any rule is wrong, choose **Report false positive** in its quick fix menu. It opens a GitHub issue form with the rule and the versions filled in; nothing from your file is included.
+
 ### Security lint
 
 Conservative checks in the spirit of gixy, written from the httpd docs: each one fires only on what the file says, and stock distribution configs stay silent.
@@ -260,7 +262,7 @@ Run **Developer: Reload Window**, confirm validation/completion settings, and te
 
 ## Privacy
 
-No telemetry, no network access. The only exception is opening a GitHub or review page in your browser when you click one of those links (an occasional, dismissible prompt asks after several days of use; turn it off with `apache.ratingPrompt.enabled`). The extension reads the Apache files you open and the certificate, key, DH parameter and included files they reference inside your workspace (outside it only if you opt in). Private keys are only checked against their certificate; their content is never shown or sent anywhere.
+No telemetry, no network access. The only exception is opening a GitHub or review page in your browser when you click one of those links (an occasional, dismissible prompt asks after several days of use; turn it off with `apache.ratingPrompt.enabled`) or choose **Report false positive**. The address of that report holds only the rule ID, the extension version and the Apache httpd version the rules target. The extension reads the Apache files you open and the certificate, key, DH parameter and included files they reference inside your workspace (outside it only if you opt in). Private keys are only checked against their certificate; their content is never shown or sent anywhere.
 
 ## Development
 

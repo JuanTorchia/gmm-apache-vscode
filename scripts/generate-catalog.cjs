@@ -279,6 +279,7 @@ async function main() {
   const catalog = {
     source: DOCS_BASE + 'quickreference.html',
     arguments: `httpd ${HTTPD_TAG} command tables`,
+    httpdVersion: HTTPD_TAG,
     generator: 'scripts/generate-catalog.cjs',
     directives,
   };

@@ -1,6 +1,7 @@
 {
  "source": "https://httpd.apache.org/docs/2.4/mod/quickreference.html",
  "arguments": "httpd 2.4.71 command tables",
+ "httpdVersion": "2.4.71",
  "generator": "scripts/generate-catalog.cjs",
  "directives": [
   {
