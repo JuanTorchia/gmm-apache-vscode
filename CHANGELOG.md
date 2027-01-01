@@ -4,6 +4,12 @@ All notable changes to this extension are documented here. The format follows [K
 
 ## [Unreleased]
 
+### Fixed
+
+- A comment after the opening line of a section, such as `<VirtualHost *:80> # main site`, is no longer an error, as in `httpd -t`. `<IfVersion>`, `<RequireAll>`, `<RequireAny>`, `<RequireNone>` and `<Else>` still report it, because Apache rejects it there.
+- A comment after an On/Off directive, such as `KeepAlive On # yes` or `RewriteEngine On # enable`, is no longer an error, nor is one after the flags of a `RewriteRule` or `RewriteCond`. Directives Apache reads differently, such as `EnableSendfile On # yes`, still report it.
+- A `>` in the comment of a section, as in `<VirtualHost *:80> # old -> new`, gets a warning that explains the problem: Apache takes the comment as part of the arguments and ignores the section.
+
 ## [0.3.7] - 2026-12-31
 
 This off-cycle patch release is permitted by the release policy because it fixes three disclosed CVEs. The release candidate completed CI and CodeQL on Linux, macOS and Windows, root/client/server security audits, 1,000 unit tests, integration tests on the minimum and latest supported VS Code versions, the nginx/Caddy conversion corpus, live Apache response comparisons, the Apache distribution corpus, directive and TLS drift checks, and VSIX content inspection. No required release checks were omitted.

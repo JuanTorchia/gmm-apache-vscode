@@ -62,6 +62,10 @@ jobs:
       - name: Unit tests
         run: npm run test:unit -- --coverage
 
+      - name: Compare diagnostics with httpd -t
+        if: matrix.os == 'ubuntu-latest'
+        run: npm run diagnostics:validate
+
       - name: Validate converted nginx and Caddy configs
         if: matrix.os == 'ubuntu-latest'
         run: npm run converter:validate

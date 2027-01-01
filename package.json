@@ -350,6 +350,7 @@
     "demo:gifs": "node scripts/generate-demo-gifs.cjs",
     "tls:generate": "node scripts/generate-tls-profiles.cjs",
     "tls:check": "node scripts/generate-tls-profiles.cjs --check",
+    "diagnostics:validate": "tsc -b && node scripts/validate-diagnostics.cjs",
     "converter:validate": "tsc -b --force && node scripts/validate-conversions.cjs"
   },
   "devDependencies": {

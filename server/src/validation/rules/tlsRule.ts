@@ -1,6 +1,6 @@
 import { Diagnostic, DiagnosticSeverity, Range } from 'vscode-languageserver-types';
 import { Directive, Token } from '../../parser/ast';
-import { walkDirectives } from '../../parser/parser';
+import { startsComment, walkDirectives } from '../../parser/parser';
 import { readReferencedFile } from '../../navigation/workspaceFiles';
 import { checkCipherList, ciphersuitesNotInProfile } from '../tls/ciphers';
 import { dhParamBitsFromName, dhParamBitsFromPem } from '../tls/dhparam';
@@ -143,8 +143,8 @@ class TlsChecker {
   }
 
   private checkHonorCipherOrder(directive: Directive): void {
-    if (directive.args.length !== 1) return;
-    const [arg] = directive.args;
+    const [arg, next] = directive.args;
+    if (!arg || (next && !startsComment(next))) return;
     const expected = this.profile.serverPreferredOrder ? 'on' : 'off';
     if (arg.value.toLowerCase() === expected) return;
     const reason = this.profile.serverPreferredOrder

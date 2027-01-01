@@ -20,9 +20,9 @@ server/src/data/mozilla-tls.json  generated from the Mozilla TLS guideline (scri
 
 ## Parser
 
-`parser/lines.ts` reproduces how httpd reads a file: a trailing `\` joins the next line, `#` starts a comment only as the first character of a line (Apache has no trailing comments), words are split on whitespace and grouped by `"` or `'`, and `\"` inside quotes is an escaped quote. Every word keeps its source range, also across continuation lines.
+`parser/lines.ts` reproduces how httpd reads a file: a trailing `\` joins the next line, `#` starts a comment only as the first character of a line, words are split on whitespace and grouped by `"` or `'`, and `\"` inside quotes is an escaped quote. Every word keeps its source range, also across continuation lines.
 
-`parseApache` turns logical lines into `Directive` nodes (name, lowercase key, arguments, optional section, parent). `<Name args>` opens a section — the arguments end at the last `>` of the line, so `<If "%{A} > 1">` works — and `</Name>` closes it, without regard to case. It never throws: unclosed and mismatched sections, a stray closing tag, a section tag without `>` and unterminated quotes become parse errors with httpd's wording and parsing continues. Files named `.htaccess` (or `*.htaccess`) are marked as such.
+`parseApache` turns logical lines into `Directive` nodes (name, lowercase key, arguments, optional section, parent). `<Name args>` opens a section — the arguments end at the last `>` of the line, so `<If "%{A} > 1">` works, and what follows it is ignored — and `</Name>` closes it, without regard to case. It never throws: unclosed and mismatched sections, a stray closing tag, a section tag without `>` and unterminated quotes become parse errors with httpd's wording and parsing continues. Apache has no trailing comments: `#` is one more argument, which goes unnoticed only where httpd ignores the rest of the line. That is after the `>` of most sections, after the value of an `AP_INIT_FLAG` directive (`directiveRule.ts`) and after the flags of mod_rewrite (`rewriteRule.ts`). `npm run diagnostics:validate` compares those cases with `httpd -t`. Files named `.htaccess` (or `*.htaccess`) are marked as such.
 
 ## Catalog and contexts
 
